@@ -72,3 +72,30 @@ def constant_time_eq(a: bytes, b: bytes) -> bool:
     if _native is not None:
         return bool(_native.constant_time_eq(a, b))
     return hmac.compare_digest(a, b)
+
+
+def hash_file_bytes(algorithm: str, path: str, suffix: bytes = b"") -> bytes:
+    """Hash a file with bounded memory (native chunked/mmap streaming)."""
+    if _native is not None:
+        return bytes(_native.hash_file(algorithm, path, suffix))
+    hasher = hashlib.new(algorithm)
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    if suffix:
+        hasher.update(suffix)
+    return hasher.digest()
+
+
+def hash_many_digest(algorithm: str, items: list[bytes]) -> list[bytes]:
+    """Parallel batch digest (single FFI crossing, GIL released, rayon)."""
+    if _native is not None:
+        return [bytes(item) for item in _native.hash_many_digest(algorithm, items)]
+    return [digest_bytes(algorithm, item) for item in items]
+
+
+def hash_many_blake2b(items: list[bytes], key: bytes, digest_size: int) -> list[bytes]:
+    """Parallel batch BLAKE2b digest."""
+    if _native is not None:
+        return [bytes(item) for item in _native.hash_many_blake2b(items, key, digest_size)]
+    return [blake2b_digest(item, key, digest_size) for item in items]
