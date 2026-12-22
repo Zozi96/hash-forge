@@ -1,6 +1,6 @@
 # Native APIs: bytes, files and batches
 
-These v4.0 APIs exist because the Rust core is genuinely faster than
+These v4.x APIs exist because the Rust core is genuinely faster than
 per-item Python calls: inputs cross the PyO3 boundary once, the GIL is
 released during the work, and batches run in parallel with rayon.
 
@@ -42,9 +42,30 @@ results = manager.verify_many([(f"item-{i}", h) for i, h in enumerate(hashes)])
 assert results == [True] * 10_000
 ```
 
-Items may be `str` or `bytes`. Async variants (`hash_many_async`,
-`verify_many_async`) exist and respect the
-[bounded pool](async-concurrency.md).
+Items may be `str` or `bytes`. Since v4.3, homogeneous batches for all
+six built-in password KDFs (`argon2`, `bcrypt`, `bcrypt_sha256`,
+`scrypt`, `pbkdf2_sha256`, `pbkdf2_sha1`) also run in parallel with
+`rayon`:
+
+- **Bounded by `ResourceLimiter`:** every item acquires a concurrency
+  slot and estimated-MiB permit before entering the KDF, honoring
+  `max_concurrency`, `max_memory_mb`, and `acquire_timeout` shared with
+  concurrent sync and async callers.
+- **Cooperative cancellation:** on the first timeout or error, remaining
+  queued items stop promptly via an atomic cancellation token and
+  blocked waiters are woken outside the mutex.
+- **Rotating peppers:** `hash_many` applies the active `PepperRing`
+  key inside Rust, and `verify_many` accepts mixed `v1`/`v2`/unpeppered
+  hashes in deterministic input order.
+- **FIPS guarantee:** `PasswordHashPolicy.fips()` and
+  `PBKDF2Sha*Hasher(backend="hashlib")` stay strictly on the sequential
+  `hashlib.pbkdf2_hmac` (OS OpenSSL) path and never enter Rust `rayon`.
+- **Safe fallbacks:** heterogeneous `verify_many` batches, foreign
+  interop hashes, custom `PHasher` subclasses, and monkeypatched
+  instances fall back automatically to sequential Python methods.
+
+Async variants (`hash_many_async`, `verify_many_async`) exist and
+respect the shared [bounded limiter](async-concurrency.md).
 
 !!! tip "Runnable example"
     `examples/streaming_batch.py` in the repository exercises all three

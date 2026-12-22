@@ -20,6 +20,14 @@ from hash_forge.native import (
     DEFAULT_ARGON2_MAX_TIME_COST,
     NativeBudgetPermit,
     NativePepperRing,
+    hash_many_argon2,
+    hash_many_bcrypt,
+    hash_many_pbkdf2,
+    hash_many_scrypt,
+    verify_many_argon2,
+    verify_many_bcrypt,
+    verify_many_pbkdf2,
+    verify_many_scrypt,
 )
 from hash_forge.policy import PasswordHashPolicy, canonical_algorithm, classify_algorithm
 from hash_forge.types import AlgorithmType
@@ -514,55 +522,209 @@ class HashManager(AsyncHashMixin):
             return False
         return bool(method(os.fspath(path), hashed_string))
 
+    def _hash_many_kdf_builtin(self, raw_items: list[bytes]) -> list[str] | None:
+        """Run parallel rayon KDF batch hashing for exact un-subclassed native built-ins."""
+        hasher = self.preferred_hasher
+        inst_dict = getattr(hasher, "__dict__", None)
+        if inst_dict and ({"hash", "_do_hash", "_derive", "hash_bytes", "hash_many_bytes"} & inst_dict.keys()):
+            return None
+
+        from hash_forge.hashers.argon2_hasher import Argon2Hasher
+        from hash_forge.hashers.bcrypt_hasher import _DEFAULT_SHA256_DIGEST, BCryptHasher, BCryptSha256Hasher
+        from hash_forge.hashers.pbkdf2_hasher import PBKDF2Sha1Hasher, PBKDF2Sha256Hasher
+        from hash_forge.hashers.scrypt_hasher import ScryptHasher
+
+        ring = self._pepper_ring if self.has_pepper else None
+        limiter = self._limiter
+        timeout = self.acquire_timeout
+
+        if type(hasher) is Argon2Hasher:
+            return hash_many_argon2(
+                raw_items,
+                hasher._time_cost,
+                hasher._memory_cost,
+                hasher._parallelism,
+                hasher._hash_len,
+                hasher._salt_len,
+                limiter=limiter,
+                timeout=timeout,
+                pepper_ring=ring,
+            )
+        if type(hasher) is BCryptHasher:
+            return hash_many_bcrypt(
+                raw_items, hasher.rounds, sha256_prehash=False, limiter=limiter, timeout=timeout, pepper_ring=ring
+            )
+        if type(hasher) is BCryptSha256Hasher and hasher.digest is _DEFAULT_SHA256_DIGEST:
+            return hash_many_bcrypt(
+                raw_items, hasher.rounds, sha256_prehash=True, limiter=limiter, timeout=timeout, pepper_ring=ring
+            )
+        if type(hasher) is ScryptHasher:
+            return hash_many_scrypt(
+                raw_items,
+                hasher.work_factor,
+                hasher.block_size,
+                hasher.parallelism,
+                hasher.dklen,
+                hasher.salt_length,
+                limiter=limiter,
+                timeout=timeout,
+                pepper_ring=ring,
+            )
+        if type(hasher) is PBKDF2Sha256Hasher and hasher.backend == "native":
+            return hash_many_pbkdf2(
+                raw_items,
+                hasher.iterations,
+                "sha256",
+                hasher._dklen,
+                hasher.salt_length,
+                limiter=limiter,
+                timeout=timeout,
+                pepper_ring=ring,
+            )
+        if type(hasher) is PBKDF2Sha1Hasher and hasher.backend == "native":
+            return hash_many_pbkdf2(
+                raw_items,
+                hasher.iterations,
+                "sha1",
+                hasher._dklen,
+                hasher.salt_length,
+                limiter=limiter,
+                timeout=timeout,
+                pepper_ring=ring,
+            )
+        return None
+
+    def _verify_many_kdf_builtin(self, target_hasher: PHasher, pairs: list[tuple[bytes, str]]) -> list[bool] | None:
+        """Run parallel rayon KDF batch verification for exact un-subclassed native built-ins."""
+        inst_dict = getattr(target_hasher, "__dict__", None)
+        if inst_dict and ({"verify", "_do_verify", "_derive", "verify_bytes", "verify_many_bytes"} & inst_dict.keys()):
+            return None
+
+        from hash_forge.config.settings import MIN_SCRYPT_N, MIN_SCRYPT_P, MIN_SCRYPT_R
+        from hash_forge.hashers.argon2_hasher import Argon2Hasher
+        from hash_forge.hashers.bcrypt_hasher import _DEFAULT_SHA256_DIGEST, BCryptHasher, BCryptSha256Hasher
+        from hash_forge.hashers.pbkdf2_hasher import PBKDF2Sha1Hasher, PBKDF2Sha256Hasher
+        from hash_forge.hashers.scrypt_hasher import ScryptHasher
+
+        ring = self._pepper_ring
+        limiter = self._limiter
+        timeout = self.acquire_timeout
+
+        if type(target_hasher) is Argon2Hasher:
+            return verify_many_argon2(
+                pairs,
+                target_hasher.max_memory_cost,
+                target_hasher.max_time_cost,
+                target_hasher.max_parallelism,
+                limiter=limiter,
+                timeout=timeout,
+                pepper_ring=ring,
+            )
+        if type(target_hasher) is BCryptHasher:
+            return verify_many_bcrypt(
+                pairs, sha256_prehash=False, limiter=limiter, timeout=timeout, pepper_ring=ring
+            )
+        if type(target_hasher) is BCryptSha256Hasher and target_hasher.digest is _DEFAULT_SHA256_DIGEST:
+            return verify_many_bcrypt(
+                pairs, sha256_prehash=True, limiter=limiter, timeout=timeout, pepper_ring=ring
+            )
+        if type(target_hasher) is ScryptHasher:
+            return verify_many_scrypt(
+                pairs,
+                MIN_SCRYPT_N,
+                MIN_SCRYPT_R,
+                MIN_SCRYPT_P,
+                target_hasher.max_work_factor,
+                target_hasher.max_block_size,
+                target_hasher.max_parallelism,
+                target_hasher.dklen,
+                limiter=limiter,
+                timeout=timeout,
+                pepper_ring=ring,
+            )
+        if type(target_hasher) is PBKDF2Sha256Hasher and target_hasher.backend == "native":
+            return verify_many_pbkdf2(
+                pairs, "sha256", target_hasher._dklen, limiter=limiter, timeout=timeout, pepper_ring=ring
+            )
+        if type(target_hasher) is PBKDF2Sha1Hasher and target_hasher.backend == "native":
+            return verify_many_pbkdf2(
+                pairs, "sha1", target_hasher._dklen, limiter=limiter, timeout=timeout, pepper_ring=ring
+            )
+        return None
+
+    @staticmethod
+    def _is_kdf_hasher(hasher: PHasher) -> bool:
+        from hash_forge.hashers.argon2_hasher import Argon2Hasher
+        from hash_forge.hashers.bcrypt_hasher import BCryptSha256Hasher
+        from hash_forge.hashers.pbkdf2_hasher import PBKDF2Sha256Hasher
+        from hash_forge.hashers.scrypt_hasher import ScryptHasher
+
+        return isinstance(hasher, (Argon2Hasher, BCryptSha256Hasher, ScryptHasher, PBKDF2Sha256Hasher))
+
     def hash_many(self, items: list[str | bytes]) -> list[str]:
-        """Hash many items; digest hashers use one native parallel batch call."""
-        if self.policy is not None:
-            self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
-        if self._had_active_pepper and self._pepper_ring is not None and self._pepper_ring.is_closed:
-            raise ValueError("PepperRing is closed")
+        """Hash many items; built-in KDFs and digests run in parallel with rayon."""
+        self._validate_hash_allowed()
+        if not items:
+            return []
+        raw_items = [item if isinstance(item, bytes) else item.encode() for item in items]
+        kdf_batch = self._hash_many_kdf_builtin(raw_items)
+        if kdf_batch is not None:
+            return kdf_batch
         batch = getattr(self.preferred_hasher, "hash_many_bytes", None)
-        if batch is not None:
+        if batch is not None and not self._is_kdf_hasher(self.preferred_hasher):
+            permit = self._acquire_sync()
             if self._pepper_ring is not None and self._pepper_ring.has_pepper:
-                raw_items = [item if isinstance(item, bytes) else item.encode() for item in items]
                 peppered = [p.encode("ascii") for p in self._pepper_ring.apply_many_current(raw_items)]
-                return [f"{result}$pepper:{self.pepper_id}" for result in batch(peppered)]
-            byte_items = [item if isinstance(item, bytes) else item.encode() for item in items]
-            return [str(result) for result in batch(byte_items)]
+                if permit is None:
+                    return [f"{result}$pepper:{self.pepper_id}" for result in batch(peppered)]
+                with permit:
+                    return [f"{result}$pepper:{self.pepper_id}" for result in batch(peppered)]
+            if permit is None:
+                return [str(result) for result in batch(raw_items)]
+            with permit:
+                return [str(result) for result in batch(raw_items)]
         return [self.hash(item.decode() if isinstance(item, bytes) else item) for item in items]
 
     def verify_many(self, pairs: list[tuple[str | bytes, str]]) -> list[bool]:
-        """Verify many (data, hash) pairs in order; homogeneous digest batches use rayon."""
+        """Verify many (data, hash) pairs in order; homogeneous KDF and digest batches use rayon."""
         if not pairs:
             return []
-        if self._pepper_ring is None:
-            target_hasher: PHasher | None = None
-            homogeneous = True
-            for _, hashed in pairs:
-                if detect_format(hashed) is not None:
-                    homogeneous = False
-                    break
-                hasher = self._get_hasher_by_hash(hashed)
-                if hasher is None:
-                    homogeneous = False
-                    break
-                if target_hasher is None:
-                    target_hasher = hasher
-                elif hasher is not target_hasher:
-                    homogeneous = False
-                    break
-            if homogeneous and target_hasher is not None:
+        target_hasher: PHasher | None = None
+        homogeneous = True
+        for _, hashed in pairs:
+            base_hash, _ = self._split_pepper_suffix(hashed)
+            if detect_format(base_hash) is not None:
+                homogeneous = False
+                break
+            hasher = self._get_hasher_by_hash(base_hash)
+            if hasher is None:
+                homogeneous = False
+                break
+            if target_hasher is None:
+                target_hasher = hasher
+            elif hasher is not target_hasher:
+                homogeneous = False
+                break
+        if homogeneous and target_hasher is not None:
+            if self.policy is not None:
+                try:
+                    self.policy.validate_for_verify(target_hasher.algorithm)
+                except ValueError:
+                    return [False] * len(pairs)
+            byte_pairs = [
+                (data if isinstance(data, bytes) else data.encode(), hashed) for data, hashed in pairs
+            ]
+            kdf_results = self._verify_many_kdf_builtin(target_hasher, byte_pairs)
+            if kdf_results is not None:
+                return kdf_results
+            if self._pepper_ring is None and not self._is_kdf_hasher(target_hasher):
                 batch_verify = getattr(target_hasher, "verify_many_bytes", None)
                 if batch_verify is not None:
-                    if self.policy is not None:
-                        try:
-                            self.policy.validate_for_verify(target_hasher.algorithm)
-                        except ValueError:
-                            return [False] * len(pairs)
-                    byte_pairs = [
-                        (data if isinstance(data, bytes) else data.encode(), hashed)
-                        for data, hashed in pairs
-                    ]
-                    return [bool(ok) for ok in batch_verify(byte_pairs)]
+                    permit = self._acquire_sync()
+                    if permit is None:
+                        return [bool(ok) for ok in batch_verify(byte_pairs)]
+                    with permit:
+                        return [bool(ok) for ok in batch_verify(byte_pairs)]
 
         results: list[bool] = []
         for data, hashed in pairs:

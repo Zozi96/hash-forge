@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 use crate::domain::error::CoreError;
 use crate::domain::{digests, formats, interop, kdf, streaming};
 
+mod batch;
 pub(crate) mod limiter;
 mod secrets;
 
@@ -580,6 +581,14 @@ pub fn register_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<secrets::NativeBlake2Key>()?;
     m.add_class::<limiter::NativeResourceLimiter>()?;
     m.add_class::<limiter::NativeBudgetPermit>()?;
+    m.add_function(wrap_pyfunction!(batch::hash_many_argon2, m)?)?;
+    m.add_function(wrap_pyfunction!(batch::verify_many_argon2, m)?)?;
+    m.add_function(wrap_pyfunction!(batch::hash_many_bcrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(batch::verify_many_bcrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(batch::hash_many_scrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(batch::verify_many_scrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(batch::hash_many_pbkdf2, m)?)?;
+    m.add_function(wrap_pyfunction!(batch::verify_many_pbkdf2, m)?)?;
     Ok(())
 }
 

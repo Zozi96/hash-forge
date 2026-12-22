@@ -51,7 +51,6 @@ pub struct NativeResourceLimiter {
 }
 
 impl NativeResourceLimiter {
-    #[allow(dead_code)]
     pub(crate) fn clone_domain(&self) -> ResourceLimiter {
         self.inner.clone()
     }

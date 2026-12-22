@@ -21,6 +21,12 @@ pub struct NativePepperRing {
     inner: Arc<RwLock<PepperRing>>,
 }
 
+impl NativePepperRing {
+    pub(crate) fn inner_arc(&self) -> Arc<RwLock<PepperRing>> {
+        Arc::clone(&self.inner)
+    }
+}
+
 #[pymethods]
 impl NativePepperRing {
     #[new]

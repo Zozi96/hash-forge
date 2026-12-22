@@ -186,3 +186,82 @@ class NativeResourceLimiter:
     def register_listener(self, callback: object) -> int: ...
     def unregister_listener(self, listener_id: int) -> None: ...
     def clear_listeners(self) -> None: ...
+
+
+def hash_many_argon2(
+    items: Sequence[bytes | bytearray],
+    time_cost: int,
+    memory_cost: int,
+    parallelism: int,
+    hash_len: int,
+    salt_len: int,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[str]: ...
+def verify_many_argon2(
+    pairs: Sequence[tuple[bytes | bytearray, str]],
+    max_memory_cost: int = 1_048_576,
+    max_time_cost: int = 64,
+    max_parallelism: int = 16,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[bool]: ...
+def hash_many_bcrypt(
+    items: Sequence[bytes | bytearray],
+    cost: int,
+    sha256_prehash: bool = False,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[str]: ...
+def verify_many_bcrypt(
+    pairs: Sequence[tuple[bytes | bytearray, str]],
+    sha256_prehash: bool = False,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[bool]: ...
+def hash_many_scrypt(
+    items: Sequence[bytes | bytearray],
+    work_factor: int,
+    block_size: int,
+    parallelism: int,
+    dklen: int,
+    salt_len: int,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[str]: ...
+def verify_many_scrypt(
+    pairs: Sequence[tuple[bytes | bytearray, str]],
+    min_n: int,
+    min_r: int,
+    min_p: int,
+    max_n: int,
+    max_r: int,
+    max_p: int,
+    default_dklen: int,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[bool]: ...
+def hash_many_pbkdf2(
+    items: Sequence[bytes | bytearray],
+    iterations: int,
+    algorithm: str,
+    dklen: int,
+    salt_len: int,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[str]: ...
+def verify_many_pbkdf2(
+    pairs: Sequence[tuple[bytes | bytearray, str]],
+    algorithm: str,
+    dklen: int,
+    limiter: NativeResourceLimiter | None = None,
+    timeout: float | None = None,
+    pepper_ring: NativePepperRing | None = None,
+) -> list[bool]: ...
