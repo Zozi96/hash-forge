@@ -1,0 +1,106 @@
+site_name: Hash Forge
+site_description: >-
+  Password hashing and data integrity for Python, powered by a native
+  Rust core. Zero external Python runtime dependencies.
+site_author: Zozi
+site_url: https://zozi96.github.io/hash-forge/
+repo_url: https://github.com/Zozi96/hash-forge
+repo_name: Zozi96/hash-forge
+edit_uri: edit/main/docs/
+copyright: Copyright &copy; 2026 Zozi — MIT License
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  font:
+    text: Inter
+    code: JetBrains Mono
+  palette:
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.action.edit
+    - content.action.view
+
+extra_css:
+  - stylesheets/extra.css
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/Zozi96/hash-forge
+      name: Hash Forge on GitHub
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/hash-forge/
+      name: Hash Forge on PyPI
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.snippets:
+      base_path:
+        - .
+      check_paths: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_source: false
+            members_order: source
+            show_root_heading: true
+            heading_level: 2
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Guides:
+      - Algorithms: algorithms.md
+      - Password policies: password-policies.md
+      - Native APIs: native-apis.md
+      - Async & concurrency: async-concurrency.md
+      - Migrating from Passlib: migration-passlib.md
+  - Reference:
+      - API reference: api.md
+      - Security: security.md
+      - Benchmarks: benchmarks.md
+  - Project:
+      - Migration v3 → v4: migration-v3-to-v4.md
+      - Changelog: changelog.md

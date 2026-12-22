@@ -1,0 +1,71 @@
+/* Hash Forge palette: deep slate (the forge) + amber (the hot metal).
+   Two colors only — no saturated multi-color scheme. */
+
+:root {
+  --hf-slate: #1c242c;
+  --hf-slate-deep: #12181e;
+  --hf-amber: #d97706;
+  --hf-amber-bright: #f59e0b;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--hf-slate);
+  --md-primary-fg-color--light: #2e3a44;
+  --md-primary-fg-color--dark: var(--hf-slate-deep);
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: var(--hf-amber);
+  --md-accent-fg-color--transparent: rgba(217, 119, 6, 0.1);
+  --md-typeset-a-color: #b45309;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--hf-slate-deep);
+  --md-primary-fg-color--light: var(--hf-slate);
+  --md-primary-fg-color--dark: #0b0f13;
+  --md-accent-fg-color: var(--hf-amber-bright);
+  --md-accent-fg-color--transparent: rgba(245, 158, 11, 0.12);
+  --md-typeset-a-color: var(--hf-amber-bright);
+  --md-default-bg-color: #161c22;
+}
+
+/* Amber rule under the header, echoing a hot edge. */
+.md-header {
+  border-bottom: 2px solid var(--hf-amber);
+}
+
+/* Landing hero (index.md only). */
+.forge-hero {
+  margin: 0 0 2rem;
+  padding: 2.2rem 2rem 1.8rem;
+  border-radius: 0.6rem;
+  background: linear-gradient(135deg, var(--hf-slate-deep) 0%, var(--hf-slate) 70%);
+  color: #f3f4f6;
+}
+.forge-hero h1 {
+  color: #ffffff;
+  margin: 0 0 0.4rem;
+  font-weight: 800;
+}
+.forge-hero p {
+  color: #d1d5db;
+  max-width: 42rem;
+}
+.forge-hero .forge-badges {
+  margin-top: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.forge-hero .forge-badge {
+  border: 1px solid var(--hf-amber);
+  color: var(--hf-amber-bright);
+  border-radius: 999px;
+  padding: 0.15rem 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.forge-hero code {
+  background: rgba(245, 158, 11, 0.15);
+  color: var(--hf-amber-bright);
+}
