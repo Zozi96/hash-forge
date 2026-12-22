@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Hash Forge logo">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1c242c"/>
-  <path d="M32 10c4 8-6 11-6 19a6 6 0 0 0 12 0c0-3-2-5-2-5s7 4 7 11a11 11 0 0 1-22 0c0-10 8-14 11-25z" fill="#f59e0b"/>
-  <rect x="16" y="48" width="32" height="4" rx="2" fill="#d97706"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect x="4" y="4" width="92" height="92" rx="22" fill="#1e293b"/>
+  <rect x="33.5" y="24" width="11" height="52" rx="3" fill="#f59e0b" transform="translate(50 50) skewX(-7) translate(-50 -50)"/>
+  <rect x="55.5" y="24" width="11" height="52" rx="3" fill="#f59e0b" transform="translate(50 50) skewX(-7) translate(-50 -50)"/>
+  <rect x="28" y="33.5" width="46" height="11" rx="3" fill="#fbbf24"/>
+  <rect x="26" y="55.5" width="46" height="11" rx="3" fill="#fbbf24"/>
+  <circle cx="80" cy="20" r="3.5" fill="#fde68a"/>
+  <circle cx="88" cy="30" r="2.2" fill="#f59e0b"/>
 </svg>

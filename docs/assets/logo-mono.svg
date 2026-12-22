@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect x="33.5" y="24" width="11" height="52" rx="3" fill="currentColor" transform="translate(50 50) skewX(-7) translate(-50 -50)"/>
+  <rect x="55.5" y="24" width="11" height="52" rx="3" fill="currentColor" transform="translate(50 50) skewX(-7) translate(-50 -50)"/>
+  <rect x="28" y="33.5" width="46" height="11" rx="3" fill="currentColor"/>
+  <rect x="26" y="55.5" width="46" height="11" rx="3" fill="currentColor"/>
+</svg>
