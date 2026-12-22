@@ -1,12 +1,10 @@
-"""SHA-3 hashers using Python's stdlib hashlib (no extra dependencies required)."""
+"""SHA-3 hashers backed by the native Rust core (`sha3` crate)."""
 
 import binascii
-import hashlib
-import hmac
-import os
 from typing import Any, ClassVar
 
 from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
+from hash_forge.native import constant_time_eq, digest_bytes, random_bytes
 
 
 class SHA3Hasher(BaseHasher):
@@ -36,11 +34,9 @@ class SHA3Hasher(BaseHasher):
 
     def _do_hash(self, string: str) -> str:
         """Hash a string with a random salt using SHA-3."""
-        salt = binascii.hexlify(os.urandom(self.salt_length)).decode("ascii")
-        h = hashlib.new(self._digest_name)
-        h.update(string.encode())
-        h.update(salt.encode())
-        return f"{self.algorithm}${salt}${h.hexdigest()}"
+        salt = binascii.hexlify(random_bytes(self.salt_length)).decode("ascii")
+        digest = digest_bytes(self._digest_name, string.encode() + salt.encode())
+        return f"{self.algorithm}${salt}${digest.hex()}"
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse hash format: ``algorithm$salt$hash``."""
@@ -55,10 +51,8 @@ class SHA3Hasher(BaseHasher):
 
     def _do_verify(self, string: str, parsed: dict[str, Any]) -> bool:
         """Re-derive the hash with the stored salt and compare in constant time."""
-        h = hashlib.new(self._digest_name)
-        h.update(string.encode())
-        h.update(parsed["salt"].encode())
-        return hmac.compare_digest(parsed["hash"], h.hexdigest())
+        digest = digest_bytes(self._digest_name, string.encode() + parsed["salt"].encode())
+        return constant_time_eq(str(parsed["hash"]).encode(), digest.hex().encode())
 
     def _check_needs_rehash(self, parsed: dict[str, Any]) -> bool:
         """SHA-3 has no tunable cost parameters, so rehashing is never required."""

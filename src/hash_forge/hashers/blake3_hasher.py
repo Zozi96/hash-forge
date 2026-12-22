@@ -1,8 +1,8 @@
 import binascii
-import hmac
 from typing import ClassVar
 
 from hash_forge.core.protocols import PHasher
+from hash_forge.native import constant_time_eq, digest_bytes
 
 
 class Blake3Hasher(PHasher):
@@ -10,13 +10,7 @@ class Blake3Hasher(PHasher):
     library_module: ClassVar[str] = "blake3"
 
     def __init__(self) -> None:
-        """
-        Initializes the Blake3Hasher with a key and an optional digest size.
-
-        Args:
-            key (str): The key to use for the hash function.
-        """
-        self.module = self.load_library(self.library_module)
+        """Initialize the Blake3Hasher (backed by the native Rust core)."""
 
     def hash(self, _string: str, /) -> str:
         """
@@ -28,9 +22,7 @@ class Blake3Hasher(PHasher):
         Returns:
             str: The hashed string in the format "algorithm$hashed_hex".
         """
-        hasher = self.module.blake3()
-        hasher.update(_string.encode())
-        hashed: bytes = hasher.digest()
+        hashed: bytes = digest_bytes("blake3", _string.encode())
         hashed_hex: str = binascii.hexlify(hashed).decode("ascii")
         return f"{self.algorithm}${hashed_hex}"
 
@@ -49,10 +41,8 @@ class Blake3Hasher(PHasher):
             algorithm, hashed_val = _hashed_string.split("$", 2)
             if algorithm != self.algorithm:
                 return False
-            hasher = self.module.blake3()
-            hasher.update(_string.encode())
-            hashed_input: str = binascii.hexlify(hasher.digest()).decode("ascii")
-            return hmac.compare_digest(hashed_val, hashed_input)
+            hashed_input: str = binascii.hexlify(digest_bytes("blake3", _string.encode())).decode("ascii")
+            return constant_time_eq(hashed_val.encode(), hashed_input.encode())
         except (ValueError, TypeError, IndexError):
             return False
 

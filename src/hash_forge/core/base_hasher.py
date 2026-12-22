@@ -31,10 +31,10 @@ class BaseHasher(PHasher):
         """
         try:
             hashed = self._do_hash(_string)
-            logger.debug(f"Successfully hashed string using {self.algorithm}")
+            logger.debug("Successfully hashed string using %s", self.algorithm)
             return hashed
         except Exception as e:
-            logger.error(f"Failed to hash string with {self.algorithm}: {e}")
+            logger.error("Failed to hash string with %s: %s", self.algorithm, e)
             raise
 
     def verify(self, _string: str, _hashed_string: str, /) -> bool:
@@ -51,21 +51,21 @@ class BaseHasher(PHasher):
             # Parse the hash components
             parsed = self._parse_hash(_hashed_string)
             if parsed is None:
-                logger.debug(f"Failed to parse hash with {self.algorithm}")
+                logger.debug("Failed to parse hash with %s", self.algorithm)
                 return False
 
             # Verify algorithm matches
             if not self._verify_algorithm(parsed):
-                logger.debug(f"Algorithm mismatch for {self.algorithm}")
+                logger.debug("Algorithm mismatch for %s", self.algorithm)
                 return False
 
             # Perform actual verification
             result = self._do_verify(_string, parsed)
-            logger.debug(f"Verification {'succeeded' if result else 'failed'} for {self.algorithm}")
+            logger.debug("Verification %s for %s", "succeeded" if result else "failed", self.algorithm)
             return result
 
         except Exception as e:
-            logger.debug(f"Verification error with {self.algorithm}: {e}")
+            logger.debug("Verification error with %s: %s", self.algorithm, e)
             return False
 
     def needs_rehash(self, _hashed_string: str, /) -> bool:
@@ -87,11 +87,11 @@ class BaseHasher(PHasher):
 
             needs_rehash = self._check_needs_rehash(parsed)
             if needs_rehash:
-                logger.info(f"Hash needs rehashing with {self.algorithm}")
+                logger.info("Hash needs rehashing with %s", self.algorithm)
             return needs_rehash
 
         except Exception as e:
-            logger.debug(f"Error checking rehash for {self.algorithm}: {e}")
+            logger.debug("Error checking rehash for %s: %s", self.algorithm, e)
             return False
 
     @abstractmethod

@@ -1,7 +1,7 @@
-import hmac
 from typing import ClassVar
 
 from hash_forge.core.protocols import PHasher
+from hash_forge.native import constant_time_eq, digest_bytes
 
 
 class Ripemd160Hasher(PHasher):
@@ -10,13 +10,7 @@ class Ripemd160Hasher(PHasher):
     library_module: ClassVar[str] = "Crypto.Hash.RIPEMD160"
 
     def __init__(self) -> None:
-        """
-        Initializes the RIPEMD-160 hasher instance.
-
-        This method loads the RIPEMD-160 hashing library and assigns it to the
-        instance variable `self.ripemd160`.
-        """
-        self.ripemd160 = self.load_library(self.library_module)
+        """Initialize the RIPEMD-160 hasher (native Rust core)."""
 
     def hash(self, _string: str, /) -> str:
         """
@@ -28,9 +22,7 @@ class Ripemd160Hasher(PHasher):
         Returns:
             str: The hashed string in the format 'algorithm$hashed_value'.
         """
-        hashed = self.ripemd160.new()
-        hashed.update(_string.encode())
-        return f"{self.algorithm}${hashed.hexdigest()}"
+        return f"{self.algorithm}${digest_bytes('ripemd160', _string.encode()).hex()}"
 
     def can_handle(self, hashed_string: str) -> bool:
         """Accept canonical and legacy RIPEMD-160 prefixes."""
@@ -51,9 +43,8 @@ class Ripemd160Hasher(PHasher):
             algorithm, hash_value = _hashed.split("$", 1)
             if algorithm not in {self.algorithm, self.legacy_algorithm}:
                 return False
-            hashed = self.ripemd160.new()
-            hashed.update(_string.encode())
-            return hmac.compare_digest(hash_value, hashed.hexdigest())
+            expected = digest_bytes("ripemd160", _string.encode()).hex()
+            return constant_time_eq(hash_value.encode(), expected.encode())
         except (ValueError, TypeError):
             return False
 

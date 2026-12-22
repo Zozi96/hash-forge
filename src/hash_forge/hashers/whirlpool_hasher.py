@@ -1,14 +1,14 @@
-import hmac
 from typing import ClassVar
 from warnings import warn
 
 from hash_forge.core.protocols import PHasher
 from hash_forge.exceptions import InvalidHasherError
+from hash_forge.native import constant_time_eq, digest_bytes
 
 
 class WhirlpoolHasher(PHasher):
     algorithm: ClassVar[str] = 'whirlpool'
-    library_module: ClassVar[str] = 'Crypto.Hash.SHA512'
+    library_module: ClassVar[str | None] = None
 
     def __init__(self, allow_legacy_verify: bool = True, allow_legacy_hashing: bool = False) -> None:
         """
@@ -17,8 +17,6 @@ class WhirlpoolHasher(PHasher):
         This constructor initializes the WhirlpoolHasher by loading the SHA-512
         hashing library module.
 
-        Attributes:
-            sha512: The loaded SHA-512 hashing library module.
         """
         if not allow_legacy_verify and not allow_legacy_hashing:
             raise InvalidHasherError(
@@ -32,7 +30,6 @@ class WhirlpoolHasher(PHasher):
             DeprecationWarning,
             stacklevel=2,
         )
-        self.sha512 = self.load_library(self.library_module)
 
     def hash(self, _string: str, /) -> str:
         """
@@ -49,9 +46,7 @@ class WhirlpoolHasher(PHasher):
                 "WhirlpoolHasher cannot create new hashes by default. "
                 "Pass allow_legacy_hashing=True only when you explicitly need legacy SHA-512-backed hashes."
             )
-        hashed = self.sha512.new()
-        hashed.update(_string.encode())
-        return f'{self.algorithm}${hashed.hexdigest()}'
+        return f'{self.algorithm}${digest_bytes("sha512", _string.encode()).hex()}'
 
     def verify(self, _string: str, _hashed_string: str, /) -> bool:
         """
@@ -70,9 +65,8 @@ class WhirlpoolHasher(PHasher):
             algorithm, hashed_val = _hashed_string.split('$', 1)
             if algorithm != self.algorithm:
                 return False
-            hashed = self.sha512.new()
-            hashed.update(_string.encode())
-            return hmac.compare_digest(hashed_val, hashed.hexdigest())
+            expected = digest_bytes("sha512", _string.encode()).hex()
+            return constant_time_eq(hashed_val.encode(), expected.encode())
         except (ValueError, TypeError):
             return False
 

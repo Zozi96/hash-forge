@@ -55,8 +55,8 @@ warn_return_any = true
 [project.optional-dependencies]
 bcrypt = ["bcrypt==5.1.0"]
 argon2 = ["argon2-cffi==25.1.0"]
-crypto = ["pycryptodome==4.8.0"]
-blake3 = ["blake3==1.0.12"]
+crypto = []
+blake3 = []
 
 [tool.ruff]
 line-length = 120
