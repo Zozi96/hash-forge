@@ -5,12 +5,12 @@ use blake2::Blake2bVarCore;
 use digest::generic_array::GenericArray;
 use digest::typenum::U64;
 use digest::{Digest, Update, VariableOutput};
-use pyo3::exceptions::PyValueError;
-use pyo3::prelude::*;
 use zeroize::Zeroizing;
 
+use crate::domain::error::{CoreError, CoreResult};
+
 /// Raw digest bytes for a named algorithm.
-pub fn digest_bytes_impl(algorithm: &str, data: &[u8]) -> PyResult<Vec<u8>> {
+pub fn digest_bytes_impl(algorithm: &str, data: &[u8]) -> CoreResult<Vec<u8>> {
     let out = match algorithm {
         "blake3" => blake3::hash(data).as_bytes().to_vec(),
         "sha3_256" => sha3::Sha3_256::digest(data).to_vec(),
@@ -21,7 +21,7 @@ pub fn digest_bytes_impl(algorithm: &str, data: &[u8]) -> PyResult<Vec<u8>> {
         "sha224" => sha2::Sha224::digest(data).to_vec(),
         "sha384" => sha2::Sha384::digest(data).to_vec(),
         _ => {
-            return Err(PyValueError::new_err(format!(
+            return Err(CoreError::UnsupportedAlgorithm(format!(
                 "unsupported digest algorithm: {algorithm}"
             )))
         }
@@ -30,13 +30,15 @@ pub fn digest_bytes_impl(algorithm: &str, data: &[u8]) -> PyResult<Vec<u8>> {
 }
 
 /// Validate BLAKE2b runtime parameters.
-pub fn validate_blake2b_params(key: &[u8], digest_size: usize) -> PyResult<()> {
+pub fn validate_blake2b_params(key: &[u8], digest_size: usize) -> CoreResult<()> {
     if !(1..=64).contains(&digest_size) {
-        return Err(PyValueError::new_err("blake2b digest_size must be 1..=64"));
+        return Err(CoreError::InvalidParameter(
+            "blake2b digest_size must be 1..=64".to_string(),
+        ));
     }
     if key.len() > 64 {
-        return Err(PyValueError::new_err(
-            "blake2b key must be at most 64 bytes",
+        return Err(CoreError::InvalidParameter(
+            "blake2b key must be at most 64 bytes".to_string(),
         ));
     }
     Ok(())
@@ -49,11 +51,11 @@ pub enum Blake2bStream {
 }
 
 impl Blake2bStream {
-    pub fn new(key: &[u8], digest_size: usize) -> PyResult<Self> {
+    pub fn new(key: &[u8], digest_size: usize) -> CoreResult<Self> {
         validate_blake2b_params(key, digest_size)?;
         if key.is_empty() {
             let hasher = blake2::Blake2bVar::new(digest_size)
-                .map_err(|_| PyValueError::new_err("invalid blake2b digest_size"))?;
+                .map_err(|_| CoreError::InvalidParameter("invalid blake2b digest_size".into()))?;
             return Ok(Self::Unkeyed(hasher, digest_size));
         }
         // Keyed mode: parameter block carries key length and the zero-padded
@@ -75,13 +77,13 @@ impl Blake2bStream {
         }
     }
 
-    pub fn finalize(self) -> PyResult<Vec<u8>> {
+    pub fn finalize(self) -> CoreResult<Vec<u8>> {
         match self {
             Self::Unkeyed(hasher, digest_size) => {
                 let mut out = vec![0u8; digest_size];
                 hasher
                     .finalize_variable(&mut out)
-                    .map_err(|_| PyValueError::new_err("blake2b finalize failed"))?;
+                    .map_err(|_| CoreError::Crypto("blake2b finalize failed".into()))?;
                 Ok(out)
             }
             Self::Keyed(mut core, mut buffer, digest_size) => {
@@ -95,7 +97,7 @@ impl Blake2bStream {
 
 /// BLAKE2b with configurable key and digest size (RFC 7693), matching
 /// `hashlib.blake2b(digest_size=..., key=...)` byte for byte without copying `data`.
-pub fn blake2b_digest_impl(data: &[u8], key: &[u8], digest_size: usize) -> PyResult<Vec<u8>> {
+pub fn blake2b_digest_impl(data: &[u8], key: &[u8], digest_size: usize) -> CoreResult<Vec<u8>> {
     let mut stream = Blake2bStream::new(key, digest_size)?;
     stream.update(data);
     stream.finalize()
@@ -113,11 +115,11 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 }
 
 /// HMAC-SHA256 returning lowercase hexadecimal digest string.
-pub fn hmac_sha256_hex_impl(key: &[u8], data: &[u8]) -> PyResult<String> {
+pub fn hmac_sha256_hex_impl(key: &[u8], data: &[u8]) -> CoreResult<String> {
     use hmac::{Hmac, Mac};
     type HmacSha256 = Hmac<sha2::Sha256>;
     let mut mac = HmacSha256::new_from_slice(key)
-        .map_err(|e| PyValueError::new_err(format!("invalid HMAC key: {e}")))?;
+        .map_err(|e| CoreError::InvalidParameter(format!("invalid HMAC key: {e}")))?;
     Mac::update(&mut mac, data);
     let tag_bytes: [u8; 32] = mac.finalize().into_bytes().into();
     let tag = Zeroizing::new(tag_bytes);
@@ -125,10 +127,9 @@ pub fn hmac_sha256_hex_impl(key: &[u8], data: &[u8]) -> PyResult<String> {
 }
 
 /// CSPRNG bytes via the OS (`getrandom`).
-pub fn random_bytes_impl(n: usize) -> PyResult<Vec<u8>> {
+pub fn random_bytes_impl(n: usize) -> CoreResult<Vec<u8>> {
     let mut buf = vec![0u8; n];
-    getrandom::fill(&mut buf)
-        .map_err(|e| PyValueError::new_err(format!("getrandom failed: {e}")))?;
+    getrandom::fill(&mut buf).map_err(|e| CoreError::Crypto(format!("getrandom failed: {e}")))?;
     Ok(buf)
 }
 
