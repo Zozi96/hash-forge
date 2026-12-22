@@ -99,3 +99,98 @@ def hash_many_blake2b(items: list[bytes], key: bytes, digest_size: int) -> list[
     if _native is not None:
         return [bytes(item) for item in _native.hash_many_blake2b(items, key, digest_size)]
     return [blake2b_digest(item, key, digest_size) for item in items]
+
+
+# --- Password KDFs (ticket #42) ---
+
+
+def argon2_hash(
+    password: bytes,
+    time_cost: int,
+    memory_cost: int,
+    parallelism: int,
+    hash_len: int,
+    salt_len: int,
+) -> str:
+    """Argon2id hash; returns the PHC string (``$argon2id$...``)."""
+    if _native is not None:
+        return str(_native.argon2_hash(password, time_cost, memory_cost, parallelism, hash_len, salt_len))
+    argon2_module = importlib.import_module("argon2")
+    hasher = argon2_module.PasswordHasher(
+        time_cost=time_cost,
+        memory_cost=memory_cost,
+        parallelism=parallelism,
+        hash_len=hash_len,
+        salt_len=salt_len,
+    )
+    return str(hasher.hash(password))
+
+
+def argon2_verify(password: bytes, phc: str) -> bool:
+    """Verify a password against an Argon2 PHC string."""
+    if _native is not None:
+        return bool(_native.argon2_verify(password, phc))
+    try:
+        argon2_module = importlib.import_module("argon2")
+        argon2_module.PasswordHasher().verify(phc, password)
+        return True
+    except Exception:
+        return False
+
+
+def argon2_needs_rehash(phc: str, time_cost: int, memory_cost: int, parallelism: int, hash_len: int) -> bool:
+    """True when PHC parameters differ from the configured ones."""
+    if _native is not None:
+        return bool(_native.argon2_needs_rehash(phc, time_cost, memory_cost, parallelism, hash_len))
+    try:
+        argon2_module = importlib.import_module("argon2")
+        hasher = argon2_module.PasswordHasher(
+            time_cost=time_cost, memory_cost=memory_cost, parallelism=parallelism, hash_len=hash_len
+        )
+        return bool(hasher.check_needs_rehash(phc))
+    except Exception:
+        return False
+
+
+def bcrypt_hash(password: bytes, cost: int) -> str:
+    """bcrypt hash; returns the ``$2b$...`` string."""
+    if _native is not None:
+        return str(_native.bcrypt_hash(password, cost))
+    bcrypt_module = importlib.import_module("bcrypt")
+    return str(bcrypt_module.hashpw(password, bcrypt_module.gensalt(cost)).decode("ascii"))
+
+
+def bcrypt_verify(password: bytes, hashed: str) -> bool:
+    """Verify a password against a bcrypt hash string."""
+    if _native is not None:
+        return bool(_native.bcrypt_verify(password, hashed))
+    try:
+        bcrypt_module = importlib.import_module("bcrypt")
+        return bool(bcrypt_module.checkpw(password, hashed.encode("ascii")))
+    except Exception:
+        return False
+
+
+def scrypt_derive(password: bytes, salt: bytes, n: int, r: int, p: int, dklen: int) -> bytes:
+    """Derive a key with scrypt."""
+    if _native is not None:
+        return bytes(_native.scrypt_derive(password, salt, n, r, p, dklen))
+    maxmem = 256 * n * r * p
+    return hashlib.scrypt(password, salt=salt, n=n, r=r, p=p, maxmem=maxmem, dklen=dklen)
+
+
+def pbkdf2_derive(password: bytes, salt: bytes, iterations: int, algorithm: str, dklen: int) -> bytes:
+    """Derive a key with PBKDF2-HMAC (``algorithm`` is ``sha256``/``sha1``)."""
+    if _native is not None:
+        return bytes(_native.pbkdf2_derive(password, salt, iterations, algorithm, dklen))
+    return hashlib.pbkdf2_hmac(algorithm, password, salt, iterations, dklen=dklen)
+
+
+def pbkdf2_derive_hashlib(password: bytes, salt: bytes, iterations: int, algorithm: str, dklen: int) -> bytes:
+    """PBKDF2 via OS OpenSSL (``hashlib.pbkdf2_hmac``) — the FIPS path.
+
+    This intentionally never touches the Rust core so that
+    ``PasswordHashPolicy.fips()`` keeps using the FIPS-validated OpenSSL
+    module provided by the operating system / Python build.
+    """
+    return hashlib.pbkdf2_hmac(algorithm, password, salt, iterations, dklen=dklen)

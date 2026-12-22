@@ -53,8 +53,8 @@ disallow_untyped_defs = true
 warn_return_any = true
 
 [project.optional-dependencies]
-bcrypt = ["bcrypt==5.1.0"]
-argon2 = ["argon2-cffi==25.1.0"]
+bcrypt = []
+argon2 = []
 crypto = []
 blake3 = []
 

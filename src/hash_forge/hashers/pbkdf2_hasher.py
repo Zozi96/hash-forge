@@ -1,6 +1,5 @@
 import binascii
 import hashlib
-import hmac
 import os
 from collections.abc import Callable
 from typing import Any, ClassVar
@@ -8,6 +7,7 @@ from typing import Any, ClassVar
 from hash_forge.config.settings import DEFAULT_PBKDF2_ITERATIONS, DEFAULT_PBKDF2_SALT_LENGTH, MIN_PBKDF2_ITERATIONS
 from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
 from hash_forge.exceptions import InvalidHasherError
+from hash_forge.native import constant_time_eq, pbkdf2_derive, pbkdf2_derive_hashlib
 
 
 class PBKDF2Sha256Hasher(BaseHasher):
@@ -17,21 +17,51 @@ class PBKDF2Sha256Hasher(BaseHasher):
     def __init__(
         self,
         iterations: int = DEFAULT_PBKDF2_ITERATIONS,
-        salt_length: int = DEFAULT_PBKDF2_SALT_LENGTH
+        salt_length: int = DEFAULT_PBKDF2_SALT_LENGTH,
+        backend: str = "native"
     ) -> None:
         if iterations < MIN_PBKDF2_ITERATIONS:
             raise InvalidHasherError(f"PBKDF2 iterations must be at least {MIN_PBKDF2_ITERATIONS}")
+        if backend not in {"native", "hashlib"}:
+            raise InvalidHasherError("PBKDF2 backend must be 'native' or 'hashlib'")
         self.iterations = iterations
         self.salt_length = salt_length
+        self.backend = backend
 
-    __slots__ = ('iterations', 'salt_length')
+    __slots__ = ('iterations', 'salt_length', 'backend')
+
+    def _derive(self, password: bytes, salt: bytes, iterations: int) -> bytes:
+        """Derive a key via the configured backend.
+
+        ``backend='hashlib'`` is the FIPS path: it always uses OS
+        OpenSSL through ``hashlib.pbkdf2_hmac`` and never the Rust core.
+        """
+        name = self.digest().name.replace('sha', 'sha')
+        dklen = self.digest().digest_size
+        if self.backend == "hashlib":
+            return pbkdf2_derive_hashlib(password, salt, iterations, name, dklen)
+        return pbkdf2_derive(password, salt, iterations, name, dklen)
 
     def _do_hash(self, string: str) -> str:
         """Hash using PBKDF2 algorithm."""
         salt: str = binascii.hexlify(os.urandom(self.salt_length)).decode('ascii')
-        dk: bytes = hashlib.pbkdf2_hmac(self.digest().name, string.encode(), salt.encode(), self.iterations)
+        dk: bytes = self._derive(string.encode(), salt.encode(), self.iterations)
         hashed: str = binascii.hexlify(dk).decode('ascii')
         return f'{self.algorithm}${self.iterations}${salt}${hashed}'
+
+    def hash_bytes(self, data: bytes | memoryview) -> str:
+        """Hash raw bytes with PBKDF2 (no text encoding step)."""
+        salt: str = binascii.hexlify(os.urandom(self.salt_length)).decode('ascii')
+        dk: bytes = self._derive(bytes(data), salt.encode(), self.iterations)
+        return f'{self.algorithm}${self.iterations}${salt}${binascii.hexlify(dk).decode("ascii")}'
+
+    def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
+        """Verify raw bytes against a PBKDF2 hash produced by this library."""
+        parsed = self._parse_hash(_hashed_string)
+        if parsed is None or parsed['algorithm'] != self.algorithm:
+            return False
+        dk: bytes = self._derive(bytes(data), str(parsed['salt']).encode(), int(parsed['iterations']))
+        return constant_time_eq(str(parsed['hash']).encode(), binascii.hexlify(dk))
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse PBKDF2 hash format: algorithm$iterations$salt$hash."""
@@ -50,14 +80,9 @@ class PBKDF2Sha256Hasher(BaseHasher):
 
     def _do_verify(self, string: str, parsed: dict[str, Any]) -> bool:
         """Verify using PBKDF2 algorithm."""
-        dk: bytes = hashlib.pbkdf2_hmac(
-            self.digest().name,
-            string.encode(),
-            parsed['salt'].encode(),
-            parsed['iterations']
-        )
+        dk: bytes = self._derive(string.encode(), parsed['salt'].encode(), int(parsed['iterations']))
         hashed_input: str = binascii.hexlify(dk).decode('ascii')
-        return hmac.compare_digest(str(parsed['hash']), hashed_input)
+        return constant_time_eq(str(parsed['hash']).encode(), hashed_input.encode())
 
     def _check_needs_rehash(self, parsed: dict[str, Any]) -> bool:
         """Check if iterations count has changed."""

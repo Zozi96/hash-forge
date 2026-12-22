@@ -1,5 +1,4 @@
 import base64
-import hashlib
 import hmac
 import secrets
 from typing import ClassVar
@@ -17,6 +16,7 @@ from hash_forge.config.settings import (
 )
 from hash_forge.core.protocols import PHasher
 from hash_forge.exceptions import InvalidHasherError
+from hash_forge.native import scrypt_derive
 
 
 class ScryptHasher(PHasher):
@@ -83,17 +83,41 @@ class ScryptHasher(PHasher):
             str: The hashed string in the format 'algorithm$work_factor$salt$block_size$parallelism$hashed_value'.
         """
         salt = self.generate_salt()
-        hashed = hashlib.scrypt(
+        hashed = scrypt_derive(
             _string.encode(),
-            salt=salt.encode(),
-            n=self.work_factor,
-            r=self.block_size,
-            p=self.parallelism,
-            maxmem=self._effective_maxmem(self.work_factor, self.block_size, self.parallelism),
-            dklen=self.dklen,
+            salt.encode(),
+            self.work_factor,
+            self.block_size,
+            self.parallelism,
+            self.dklen,
         )
         hashed_string = base64.b64encode(hashed).decode("ascii").strip()
         return f"{self.algorithm}${self.work_factor}${salt}${self.block_size}${self.parallelism}${hashed_string}"
+
+    def hash_bytes(self, data: bytes | memoryview) -> str:
+        """Hash raw bytes with scrypt (no text encoding step)."""
+        salt = self.generate_salt()
+        hashed = scrypt_derive(
+            bytes(data), salt.encode(), self.work_factor, self.block_size, self.parallelism, self.dklen
+        )
+        hashed_string = base64.b64encode(hashed).decode("ascii").strip()
+        return f"{self.algorithm}${self.work_factor}${salt}${self.block_size}${self.parallelism}${hashed_string}"
+
+    def verify_bytes(self, data: bytes | memoryview, _hashed_string: str) -> bool:
+        """Verify raw bytes against a scrypt hash produced by this library."""
+        try:
+            parts = _hashed_string.split("$", 5)
+            if len(parts) != 6:
+                return False
+            _, n_str, salt, r_str, p_str, stored_hash = parts
+            n, r, p = int(n_str), int(r_str), int(p_str)
+            self._validate_stored_params(n, r, p)
+            stored_len = len(base64.b64decode(stored_hash)) if stored_hash else self.dklen
+            hashed = scrypt_derive(bytes(data), salt.encode(), n, r, p, stored_len)
+            computed = base64.b64encode(hashed).decode("ascii").strip()
+            return hmac.compare_digest(stored_hash, computed)
+        except (ValueError, TypeError):
+            return False
 
     def verify(self, _string: str, _hashed_string: str) -> bool:
         """
@@ -113,15 +137,8 @@ class ScryptHasher(PHasher):
             _, n_str, salt, r_str, p_str, stored_hash = parts
             n, r, p = int(n_str), int(r_str), int(p_str)
             self._validate_stored_params(n, r, p)
-            hashed = hashlib.scrypt(
-                _string.encode(),
-                salt=salt.encode(),
-                n=n,
-                r=r,
-                p=p,
-                maxmem=self._effective_maxmem(n, r, p),
-                dklen=self.dklen,
-            )
+            stored_len = len(base64.b64decode(stored_hash)) if stored_hash else self.dklen
+            hashed = scrypt_derive(_string.encode(), salt.encode(), n, r, p, stored_len)
             computed = base64.b64encode(hashed).decode("ascii").strip()
             return hmac.compare_digest(stored_hash, computed)
         except (ValueError, TypeError):

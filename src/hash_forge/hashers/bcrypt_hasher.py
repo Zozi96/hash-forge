@@ -6,29 +6,42 @@ from typing import Any, ClassVar, cast
 from hash_forge.config.settings import DEFAULT_BCRYPT_ROUNDS, MIN_BCRYPT_ROUNDS
 from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
 from hash_forge.exceptions import InvalidHasherError
+from hash_forge.native import bcrypt_hash, bcrypt_verify
 
 
 class BCryptSha256Hasher(BaseHasher):
     algorithm: ClassVar[str] = 'bcrypt_sha256'
-    library_module: ClassVar[str] = 'bcrypt'
+    library_module: ClassVar[str | None] = None
     digest: Callable[[bytes], Any] | None = cast(Callable[[bytes], Any], hashlib.sha256)
 
     def __init__(self, rounds: int = DEFAULT_BCRYPT_ROUNDS) -> None:
         """Initialize BCrypt hasher with specified rounds."""
         if rounds < MIN_BCRYPT_ROUNDS:
             raise InvalidHasherError(f"BCrypt rounds must be at least {MIN_BCRYPT_ROUNDS}")
-        self.bcrypt = self.load_library(self.library_module)
         self.rounds = rounds
 
-    __slots__ = ('rounds', 'bcrypt')
+    __slots__ = ('rounds',)
 
     def _do_hash(self, string: str) -> str:
-        """Hash using BCrypt algorithm."""
-        encoded_string: bytes = string.encode()
+        """Hash using BCrypt algorithm (native Rust core)."""
+        return self.algorithm + bcrypt_hash(self._prepare(string.encode()), self.rounds)
+
+    def _prepare(self, data: bytes) -> bytes:
+        """Apply the optional SHA-256 ASCII-hex pre-hash for bcrypt_sha256."""
         if self.digest is not None:
-            encoded_string = self._get_hexdigest(string, self.digest)
-        bcrypt_hashed: bytes = self.bcrypt.hashpw(encoded_string, self.bcrypt.gensalt(self.rounds))
-        return self.algorithm + bcrypt_hashed.decode("ascii")
+            return binascii.hexlify(self.digest(data).digest())
+        return data
+
+    def hash_bytes(self, data: bytes | memoryview) -> str:
+        """Hash raw bytes with bcrypt (no text encoding step)."""
+        return self.algorithm + bcrypt_hash(self._prepare(bytes(data)), self.rounds)
+
+    def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
+        """Verify raw bytes against a bcrypt hash produced by this library."""
+        parsed = self._parse_hash(_hashed_string)
+        if parsed is None:
+            return False
+        return bcrypt_verify(self._prepare(bytes(data)), '$' + str(parsed['hashed_val']))
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse BCrypt hash format: algorithm$version$rounds$salt_hash."""
@@ -48,11 +61,8 @@ class BCryptSha256Hasher(BaseHasher):
         return None
 
     def _do_verify(self, string: str, parsed: dict[str, Any]) -> bool:
-        """Verify using BCrypt algorithm."""
-        encoded_string: bytes = string.encode()
-        if self.digest is not None:
-            encoded_string = self._get_hexdigest(string, self.digest)
-        return cast(bool, self.bcrypt.checkpw(encoded_string, ('$' + parsed['hashed_val']).encode('ascii')))
+        """Verify using BCrypt algorithm (native Rust core)."""
+        return bcrypt_verify(self._prepare(string.encode()), '$' + str(parsed['hashed_val']))
 
     def _check_needs_rehash(self, parsed: dict[str, Any]) -> bool:
         """Check if rounds count has changed."""

@@ -68,7 +68,7 @@ class PasswordHashPolicy:
         return cls(
             preferred_algorithm="pbkdf2_sha256",
             algorithms=("pbkdf2_sha256", "pbkdf2_sha1"),
-            algorithm_options={"pbkdf2_sha256": {"iterations": 600_000}},
+            algorithm_options={"pbkdf2_sha256": {"iterations": 600_000, "backend": "hashlib"}},
         )
 
     @classmethod
