@@ -1,6 +1,6 @@
 [project]
 name = "hash-forge"
-version = "3.2.0"
+version = "3.2.1"
 description = "Hash Forge is a lightweight Python library designed to simplify the process of hashing and verifying data using a variety of secure hashing algorithms."
 readme = "README.md"
 authors = [{ name = "Zozi", email = "zozi.fer96@gmail.com" }]
@@ -25,6 +25,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
 ]
@@ -46,10 +47,10 @@ disallow_untyped_defs = true
 warn_return_any = true
 
 [project.optional-dependencies]
-bcrypt = ["bcrypt==5.0.0"]
+bcrypt = ["bcrypt==5.1.0"]
 argon2 = ["argon2-cffi==25.1.0"]
-crypto = ["pycryptodome==3.23.0"]
-blake3 = ["blake3==1.0.7"]
+crypto = ["pycryptodome==4.8.0"]
+blake3 = ["blake3==1.0.12"]
 
 [tool.ruff]
 line-length = 120
