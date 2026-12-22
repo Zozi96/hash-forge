@@ -208,7 +208,7 @@ wheels = [
 
 [[package]]
 name = "hash-forge"
-version = "3.2.1"
+version = "4.0.0"
 source = { editable = "." }
 
 [package.dev-dependencies]
