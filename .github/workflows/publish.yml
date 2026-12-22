@@ -3,33 +3,35 @@ name: Publish
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 jobs:
   wheels:
-    name: Wheel ${{ matrix.platform.runner }} ${{ matrix.platform.target }}
+    name: Wheel ${{ matrix.platform.label }}
     runs-on: ${{ matrix.platform.runner }}
     strategy:
+      fail-fast: false
       matrix:
         platform:
-          - { runner: ubuntu-latest, target: x86_64 }
-          - { runner: ubuntu-latest, target: aarch64 }
-          - { runner: ubuntu-latest, target: x86_64, manylinux: musllinux_1_2 }
-          - { runner: ubuntu-latest, target: aarch64, manylinux: musllinux_1_2 }
-          - { runner: macos-13, target: x86_64 }
-          - { runner: macos-14, target: aarch64 }
-          - { runner: windows-latest, target: x64 }
-          - { runner: windows-latest, target: aarch64 }
+          - { label: linux-x86_64-manylinux, runner: ubuntu-latest, target: x86_64, manylinux: auto }
+          - { label: linux-aarch64-manylinux, runner: ubuntu-latest, target: aarch64, manylinux: auto }
+          - { label: linux-x86_64-musllinux_1_2, runner: ubuntu-latest, target: x86_64, manylinux: musllinux_1_2 }
+          - { label: linux-aarch64-musllinux_1_2, runner: ubuntu-latest, target: aarch64, manylinux: musllinux_1_2 }
+          - { label: macos-x86_64, runner: macos-14, target: x86_64, manylinux: auto }
+          - { label: macos-aarch64, runner: macos-14, target: aarch64, manylinux: auto }
+          - { label: windows-x64, runner: windows-latest, target: x64, manylinux: auto }
+          - { label: windows-aarch64, runner: windows-latest, target: aarch64, manylinux: auto }
     steps:
       - uses: actions/checkout@v5
       - uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.platform.target }}
-          args: --release --out dist --manifest-path rust/Cargo.toml ${{ matrix.platform.manylinux && format('--compatibility {0}', matrix.platform.manylinux) || '' }}
+          args: --release --out dist --manifest-path rust/Cargo.toml
           sccache: true
-          manylinux: auto
+          manylinux: ${{ matrix.platform.manylinux }}
       - uses: actions/upload-artifact@v4
         with:
-          name: wheels-${{ matrix.platform.runner }}-${{ matrix.platform.target }}
+          name: wheels-${{ matrix.platform.label }}
           path: dist
 
   sdist:
@@ -46,6 +48,7 @@ jobs:
           path: dist
 
   publish:
+    if: github.event_name == 'release'
     needs: [wheels, sdist]
     runs-on: ubuntu-latest
     steps:

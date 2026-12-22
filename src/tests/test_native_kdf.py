@@ -135,3 +135,34 @@ def test_zero_runtime_deps_all_algorithms() -> None:
         hasher = manager.hasher_map[algorithm]
         hashed = hasher.hash(PASSWORD)
         assert hasher.verify(PASSWORD, hashed) is True
+
+
+def test_argon2_dos_caps_and_v16_rehash() -> None:
+    hasher = Argon2Hasher(time_cost=3, memory_cost=65536, parallelism=1)
+    hashed = hasher.hash(PASSWORD)
+    strict = Argon2Hasher(time_cost=2, memory_cost=32768, parallelism=1, max_memory_cost=32768)
+    assert strict.verify(PASSWORD, hashed) is False
+    legacy_v16 = hashed.replace("$v=19$", "$v=16$")
+    assert hasher.needs_rehash(legacy_v16) is True
+
+
+def test_bcrypt_72_byte_limit_parity() -> None:
+    b = BCryptHasher(rounds=12)
+    b_sha = BCryptSha256Hasher(rounds=12)
+    long_pw = "a" * 100
+    with pytest.raises(ValueError, match="72 bytes"):
+        b.hash(long_pw)
+    assert b.verify(long_pw, V3_VECTORS["bcrypt"]) is False
+    hashed = b_sha.hash(long_pw)
+    assert b_sha.verify(long_pw, hashed) is True
+    assert b_sha.verify(long_pw + "x", hashed) is False
+
+
+def test_interop_pbkdf2_dos_bounds_and_overflow() -> None:
+    from hash_forge.interop import verify_interop
+
+    assert verify_interop(PASSWORD, "$pbkdf2-sha256$0$c2FsdA$aGFzaA") is False
+    assert verify_interop(PASSWORD, "$pbkdf2-sha256$99999999$c2FsdA$aGFzaA") is False
+    assert verify_interop(PASSWORD, "$pbkdf2-sha256$999999999999999$c2FsdA$aGFzaA") is False
+    assert verify_interop(PASSWORD, "pbkdf2_sha256$99999999$salt$42R0q1F+MWrR9IXMZCiI4MLhqGPdszjjHtGum2SKIq0=") is False
+

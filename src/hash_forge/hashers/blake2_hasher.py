@@ -1,8 +1,15 @@
 import binascii
+import os
 from typing import ClassVar
 
 from hash_forge.core.protocols import PHasher
-from hash_forge.native import blake2b_digest, constant_time_eq, hash_file_bytes, hash_many_blake2b
+from hash_forge.native import (
+    blake2b_digest,
+    constant_time_eq,
+    hash_file_blake2b,
+    hash_many_blake2b,
+    verify_many_blake2b,
+)
 
 
 class Blake2Hasher(PHasher):
@@ -81,7 +88,7 @@ class Blake2Hasher(PHasher):
     # --- Native binary / streaming / batch API (ticket #41) ---
     def hash_bytes(self, data: bytes | memoryview) -> str:
         """Hash raw bytes/memoryview without any text encoding step."""
-        hashed = blake2b_digest(bytes(data), self.key.encode(), self.digest_size)
+        hashed = blake2b_digest(data, self.key.encode(), self.digest_size)
         return f"{self.algorithm}${self.digest_size}${hashed.hex()}"
 
     def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
@@ -90,32 +97,23 @@ class Blake2Hasher(PHasher):
             algorithm, digest_size, hashed_val = _hashed_string.split("$", 2)
             if algorithm not in {self.algorithm, self.legacy_algorithm} or int(digest_size) != self.digest_size:
                 return False
-            expected = blake2b_digest(bytes(data), self.key.encode(), int(digest_size)).hex()
+            expected = blake2b_digest(data, self.key.encode(), int(digest_size)).hex()
             return constant_time_eq(hashed_val.encode(), expected.encode())
         except (ValueError, TypeError, IndexError):
             return False
 
-    def hash_file(self, path: str) -> str:
-        """Hash a file with bounded memory (native streaming when unkeyed/64-byte)."""
-        if not self.key and self.digest_size == 64:
-            hashed = hash_file_bytes("blake2b", path)
-        else:
-            import hashlib as _hashlib
-
-            hasher = _hashlib.blake2b(digest_size=self.digest_size, key=self.key.encode())
-            with open(path, "rb") as handle:
-                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                    hasher.update(chunk)
-            hashed = hasher.digest()
+    def hash_file(self, path: str | os.PathLike[str]) -> str:
+        """Hash a file with bounded memory using native BLAKE2b streaming."""
+        hashed = hash_file_blake2b(path, self.key.encode(), self.digest_size)
         return f"{self.algorithm}${self.digest_size}${hashed.hex()}"
 
-    def verify_file(self, path: str, _hashed_string: str, /) -> bool:
+    def verify_file(self, path: str | os.PathLike[str], _hashed_string: str, /) -> bool:
         """Verify a file against a ``blake2$<size>$<hex>`` hash (bounded memory)."""
         try:
             algorithm, digest_size, hashed_val = _hashed_string.split("$", 2)
             if algorithm not in {self.algorithm, self.legacy_algorithm} or int(digest_size) != self.digest_size:
                 return False
-            computed = self.hash_file(path).rsplit("$", 1)[-1]
+            computed = hash_file_blake2b(path, self.key.encode(), int(digest_size)).hex()
             return constant_time_eq(hashed_val.encode(), computed.encode())
         except (ValueError, TypeError, IndexError, OSError):
             return False
@@ -124,3 +122,29 @@ class Blake2Hasher(PHasher):
         """Hash many byte strings in one native parallel batch call."""
         digests = hash_many_blake2b(items, self.key.encode(), self.digest_size)
         return [f"{self.algorithm}${self.digest_size}${digest.hex()}" for digest in digests]
+
+    def verify_many_bytes(self, pairs: list[tuple[bytes, str]]) -> list[bool]:
+        """Verify many (bytes, hash) pairs in one native parallel batch call."""
+        results = [False] * len(pairs)
+        batch_indices: list[int] = []
+        batch_pairs: list[tuple[bytes, bytes]] = []
+        for idx, (data, hashed_string) in enumerate(pairs):
+            try:
+                algorithm, digest_size, hashed_val = hashed_string.split("$", 2)
+                if algorithm not in {self.algorithm, self.legacy_algorithm} or int(digest_size) != self.digest_size:
+                    continue
+                if hashed_val != hashed_val.lower():
+                    continue
+                expected = bytes.fromhex(hashed_val)
+            except (ValueError, TypeError, IndexError):
+                continue
+            batch_indices.append(idx)
+            batch_pairs.append((data, expected))
+        if batch_pairs:
+            for idx, ok in zip(
+                batch_indices,
+                verify_many_blake2b(batch_pairs, self.key.encode(), self.digest_size),
+                strict=True,
+            ):
+                results[idx] = ok
+        return results

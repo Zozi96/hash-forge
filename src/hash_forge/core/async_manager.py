@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from hash_forge.config.logging import get_logger
+from hash_forge.interop import canonical_interop_algorithm, detect_format
 
 if TYPE_CHECKING:
     from hash_forge.core.protocols import PHasher
@@ -39,7 +40,7 @@ def estimate_kdf_memory_mb(algorithm: str, params: dict[str, int]) -> float:
 
 
 def _params_from_hash(algorithm: str, hashed_string: str) -> dict[str, int]:
-    """Extract cost parameters from a stored hash string, when possible."""
+    """Extract cost parameters from a stored hash string (native or PHC), when possible."""
     params: dict[str, int] = {}
     if algorithm == "argon2":
         match = re.search(r"m=(\d+),t=(\d+),p=(\d+)", hashed_string)
@@ -48,6 +49,14 @@ def _params_from_hash(algorithm: str, hashed_string: str) -> dict[str, int]:
             params["time_cost"] = int(match.group(2))
             params["parallelism"] = int(match.group(3))
     elif algorithm == "scrypt":
+        phc_match = re.match(r"^\$scrypt\$ln=(\d+),r=(\d+),p=(\d+)\$", hashed_string)
+        if phc_match:
+            ln = int(phc_match.group(1))
+            if ln <= 30:
+                params["work_factor"] = 2**ln
+                params["block_size"] = int(phc_match.group(2))
+                params["parallelism"] = int(phc_match.group(3))
+            return params
         parts = hashed_string.split("$")
         if len(parts) == 6:
             try:
@@ -93,13 +102,23 @@ class AsyncHashMixin:
         def verify(self, string: str, hashed_string: str) -> bool: ...
         def verify_or_dummy(self, string: str, hashed_string: str | None) -> bool: ...
         def needs_rehash(self, hashed_string: str) -> bool: ...
+        def _get_hasher_by_hash(self, hashed_string: str) -> "PHasher | None": ...
+        @staticmethod
+        def _split_pepper_suffix(hashed_string: str) -> tuple[str, str | None]: ...
 
-    # Pool state (initialised lazily per event loop; see _ensure_pool).
-    _pool_loop: asyncio.AbstractEventLoop | None = None
-    _pool_executor: ThreadPoolExecutor | None = None
-    _pool_semaphore: asyncio.Semaphore | None = None
-    _pool_memory_used_mb: float = 0.0
-    _pool_memory_cond: asyncio.Condition | None = None
+    _pool_loop: asyncio.AbstractEventLoop | None
+    _pool_executor: ThreadPoolExecutor | None
+    _pool_semaphore: asyncio.Semaphore | None
+    _pool_memory_used_mb: float
+    _pool_memory_cond: asyncio.Condition | None
+
+    def _init_pool_state(self) -> None:
+        """Initialise per-instance pool state (never share mutable defaults on the class)."""
+        self._pool_loop = None
+        self._pool_executor = None
+        self._pool_semaphore = None
+        self._pool_memory_used_mb = 0.0
+        self._pool_memory_cond = None
 
     def _pool_limits(self) -> tuple[int | None, int | None, float | None]:
         return (
@@ -111,8 +130,11 @@ class AsyncHashMixin:
     def _ensure_pool(self) -> None:
         """Create (or recreate, per event loop) the bounded pool state."""
         loop = asyncio.get_running_loop()
-        if self._pool_loop is loop and self._pool_semaphore is not None:
+        if getattr(self, "_pool_loop", None) is loop and getattr(self, "_pool_memory_cond", None) is not None:
             return
+        previous_executor = getattr(self, "_pool_executor", None)
+        if previous_executor is not None:
+            previous_executor.shutdown(wait=False)
         max_concurrency, _, _ = self._pool_limits()
         self._pool_loop = loop
         self._pool_semaphore = asyncio.Semaphore(max_concurrency) if max_concurrency else None
@@ -125,11 +147,31 @@ class AsyncHashMixin:
         else:
             self._pool_executor = None
 
+    def close(self) -> None:
+        """Shut down the dedicated executor pool (if any) and reset pool state."""
+        executor = getattr(self, "_pool_executor", None)
+        if executor is not None:
+            executor.shutdown(wait=False)
+        self._init_pool_state()
+
     def _estimate_mb(self, hashed_string: str | None = None) -> float:
+        if hashed_string is not None:
+            split_pepper = getattr(self, "_split_pepper_suffix", None)
+            base_hash = split_pepper(hashed_string)[0] if callable(split_pepper) else hashed_string
+            foreign_fmt = detect_format(base_hash)
+            if foreign_fmt is not None:
+                algorithm = canonical_interop_algorithm(foreign_fmt, base_hash)
+                params = _params_from_hash(algorithm, base_hash)
+                return estimate_kdf_memory_mb(algorithm, params)
+            get_hasher = getattr(self, "_get_hasher_by_hash", None)
+            hasher = get_hasher(base_hash) if callable(get_hasher) else None
+            if hasher is not None:
+                algorithm = hasher.algorithm
+                params = {**_params_from_hasher(hasher), **_params_from_hash(algorithm, base_hash)}
+                return estimate_kdf_memory_mb(algorithm, params)
+            return 1.0
         algorithm = self.preferred_hasher.algorithm
         params = _params_from_hasher(self.preferred_hasher)
-        if hashed_string is not None:
-            params = {**params, **_params_from_hash(algorithm, hashed_string)}
         return estimate_kdf_memory_mb(algorithm, params)
 
     async def _acquire(self, est_mb: float) -> None:
@@ -210,13 +252,16 @@ class AsyncHashMixin:
 
     async def verify_or_dummy_async(self, string: str, hashed_string: str | None) -> bool:
         """Async verify_or_dummy: full dummy verification work on None."""
-        result = await self._run_bounded(self.verify_or_dummy, string, hashed_string)
+        result = await self._run_bounded(
+            self.verify_or_dummy, string, hashed_string, hashed_string=hashed_string
+        )
         return bool(result)
 
     async def needs_rehash_async(self, hashed_string: str) -> bool:
-        """Asynchronously check if a hashed string needs to be rehashed."""
+        """Asynchronously check if a hashed string needs to be rehashed (parse-only, no KDF slot)."""
+        loop = asyncio.get_running_loop()
         logger.debug("Async rehash check")
-        return await self._run_bounded(self.needs_rehash, hashed_string, hashed_string=hashed_string)
+        return await loop.run_in_executor(None, self.needs_rehash, hashed_string)
 
     async def hash_many_async(self, strings: list[str]) -> list[str]:
         """Asynchronously hash multiple strings (bounded by the pool)."""

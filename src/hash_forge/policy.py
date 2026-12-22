@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from hash_forge.config.settings import DEFAULT_PBKDF2_ITERATIONS
+from hash_forge.exceptions import UnsupportedAlgorithmError
 from hash_forge.types import AlgorithmType
 
 AlgorithmCategory = Literal["password", "legacy", "digest", "deprecated"]
@@ -49,6 +50,7 @@ class PasswordHashPolicy:
     allow_digest_password_hashing: bool = False
     allow_deprecated_hashing: bool = False
     max_verify_costs: dict[str, dict[str, int]] = field(default_factory=dict)
+    fips_mode: bool = False
 
     @classmethod
     def recommended(cls) -> PasswordHashPolicy:
@@ -64,11 +66,15 @@ class PasswordHashPolicy:
 
     @classmethod
     def fips(cls) -> PasswordHashPolicy:
-        """FIPS-friendly profile based on PBKDF2-HMAC-SHA256."""
+        """FIPS-friendly profile based on OS OpenSSL PBKDF2-HMAC."""
         return cls(
             preferred_algorithm="pbkdf2_sha256",
             algorithms=("pbkdf2_sha256", "pbkdf2_sha1"),
-            algorithm_options={"pbkdf2_sha256": {"iterations": 600_000, "backend": "hashlib"}},
+            algorithm_options={
+                "pbkdf2_sha256": {"iterations": 600_000, "backend": "hashlib"},
+                "pbkdf2_sha1": {"backend": "hashlib"},
+            },
+            fips_mode=True,
         )
 
     @classmethod
@@ -89,8 +95,8 @@ class PasswordHashPolicy:
 
         Supports PBKDF2-SHA256 (the historical behaviour: double the
         iteration count until ``target_ms`` is reached), Argon2id
-        (raise time_cost, then memory), Scrypt (double N) and BCrypt
-        (raise rounds).
+        (raise time_cost, then memory), Scrypt (double N), BCrypt and
+        BCrypt-SHA256 (raise rounds).
         """
         sample = "hash-forge-policy-calibration"
 
@@ -135,30 +141,33 @@ class PasswordHashPolicy:
                 algorithms=("scrypt",),
                 algorithm_options={"scrypt": {"work_factor": n}},
             )
-        if algorithm == "bcrypt":
-            from hash_forge.hashers.bcrypt_hasher import BCryptHasher
+        if algorithm in {"bcrypt", "bcrypt_sha256"}:
+            from hash_forge.hashers.bcrypt_hasher import BCryptHasher, BCryptSha256Hasher
 
+            bcrypt_cls = BCryptSha256Hasher if algorithm == "bcrypt_sha256" else BCryptHasher
             rounds = 12
-            while _measure(BCryptHasher(rounds=rounds)) < target_ms and rounds < 20:
+            while _measure(bcrypt_cls(rounds=rounds)) < target_ms and rounds < 20:
                 rounds += 1
             return cls(
-                preferred_algorithm="bcrypt",
-                algorithms=("bcrypt",),
-                algorithm_options={"bcrypt": {"rounds": rounds}},
+                preferred_algorithm=algorithm,
+                algorithms=(algorithm,),
+                algorithm_options={algorithm: {"rounds": rounds}},
             )
-        from hash_forge.hashers.pbkdf2_hasher import PBKDF2Sha256Hasher
+        if algorithm == "pbkdf2_sha256":
+            from hash_forge.hashers.pbkdf2_hasher import PBKDF2Sha256Hasher
 
-        iterations = DEFAULT_PBKDF2_ITERATIONS
-        while iterations < 2_000_000:
-            hasher = PBKDF2Sha256Hasher(iterations=iterations)
-            if _measure(hasher) >= target_ms:
-                break
-            iterations *= 2
-        return cls(
-            preferred_algorithm="pbkdf2_sha256",
-            algorithms=("pbkdf2_sha256", "pbkdf2_sha1"),
-            algorithm_options={"pbkdf2_sha256": {"iterations": iterations}},
-        )
+            iterations = DEFAULT_PBKDF2_ITERATIONS
+            while iterations < 2_000_000:
+                hasher = PBKDF2Sha256Hasher(iterations=iterations)
+                if _measure(hasher) >= target_ms:
+                    break
+                iterations *= 2
+            return cls(
+                preferred_algorithm="pbkdf2_sha256",
+                algorithms=("pbkdf2_sha256", "pbkdf2_sha1"),
+                algorithm_options={"pbkdf2_sha256": {"iterations": iterations}},
+            )
+        raise UnsupportedAlgorithmError(f"Calibration is not supported for algorithm '{algorithm}'")
 
     def options_for(self, algorithm: str) -> dict[str, Any]:
         """Return constructor options for an algorithm."""

@@ -66,3 +66,41 @@ def test_sha3_file_salt_roundtrip(tmp_path: object) -> None:
     hashed = hasher.hash_file(path)
     assert hashed.startswith("sha3_256$")
     assert hasher.verify_file(path, hashed) is True
+
+
+def test_pathlike_file_hashing(tmp_path: object, manager: HashManager) -> None:
+    from pathlib import Path
+
+    path = Path(str(tmp_path)) / "pathlike.bin"
+    path.write_bytes(b"pathlike streaming payload")
+    hashed = manager.hash_file(path)
+    assert manager.verify_file(path, hashed) is True
+
+
+def test_blake2_keyed_sized_file_uses_native_streaming(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    import hashlib
+    from pathlib import Path
+
+    def boom(*args: object, **kwargs: object) -> object:
+        raise AssertionError("Blake2Hasher.hash_file must use native Rust streaming, not hashlib.blake2b")
+
+    monkeypatch.setattr(hashlib, "blake2b", boom)
+    path = Path(str(tmp_path)) / "b2.bin"
+    payload = b"keyed streaming data " * 500
+    path.write_bytes(payload)
+    hasher = Blake2Hasher(key="secret", digest_size=32)
+    hashed = hasher.hash_file(path)
+    assert hashed == hasher.hash_bytes(payload)
+    assert hasher.verify_file(path, hashed) is True
+
+
+def test_parallel_verify_many_all_digests() -> None:
+    for alg in ("blake3", "blake2", "sha3_256", "ripemd160"):
+        mgr = HashManager.from_algorithms(alg)  # type: ignore[arg-type]
+        items: list[str | bytes] = [f"item-{i}" for i in range(64)]
+        hashes = mgr.hash_many(items)
+        pairs = list(zip(items, hashes, strict=True))
+        pairs.append(("tampered", hashes[0]))
+        pairs.append(("bad", f"{alg}$INVALID"))
+        assert mgr.verify_many(pairs) == [True] * 64 + [False, False]
+

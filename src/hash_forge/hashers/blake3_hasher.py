@@ -1,8 +1,15 @@
 import binascii
+import os
 from typing import ClassVar
 
 from hash_forge.core.protocols import PHasher
-from hash_forge.native import constant_time_eq, digest_bytes, hash_file_bytes, hash_many_digest
+from hash_forge.native import (
+    constant_time_eq,
+    digest_bytes,
+    hash_file_bytes,
+    hash_many_digest,
+    verify_many_digest,
+)
 
 
 class Blake3Hasher(PHasher):
@@ -65,7 +72,7 @@ class Blake3Hasher(PHasher):
     # --- Native binary / streaming / batch API (ticket #41) ---
     def hash_bytes(self, data: bytes | memoryview) -> str:
         """Hash raw bytes/memoryview without any text encoding step."""
-        return f"{self.algorithm}${digest_bytes('blake3', bytes(data)).hex()}"
+        return f"{self.algorithm}${digest_bytes('blake3', data).hex()}"
 
     def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
         """Verify raw bytes against a ``blake3$<hex>`` hash."""
@@ -73,16 +80,16 @@ class Blake3Hasher(PHasher):
             algorithm, hashed_val = _hashed_string.split("$", 2)
             if algorithm != self.algorithm:
                 return False
-            expected = digest_bytes("blake3", bytes(data)).hex()
+            expected = digest_bytes("blake3", data).hex()
             return constant_time_eq(hashed_val.encode(), expected.encode())
         except (ValueError, TypeError, IndexError):
             return False
 
-    def hash_file(self, path: str) -> str:
+    def hash_file(self, path: str | os.PathLike[str]) -> str:
         """Hash a file with bounded memory (mmap + rayon for large files)."""
         return f"{self.algorithm}${hash_file_bytes('blake3', path).hex()}"
 
-    def verify_file(self, path: str, _hashed_string: str, /) -> bool:
+    def verify_file(self, path: str | os.PathLike[str], _hashed_string: str, /) -> bool:
         """Verify a file against a ``blake3$<hex>`` hash."""
         try:
             algorithm, hashed_val = _hashed_string.split("$", 2)
@@ -96,3 +103,23 @@ class Blake3Hasher(PHasher):
     def hash_many_bytes(self, items: list[bytes]) -> list[str]:
         """Hash many byte strings in one native parallel batch call."""
         return [f"{self.algorithm}${digest.hex()}" for digest in hash_many_digest("blake3", items)]
+
+    def verify_many_bytes(self, pairs: list[tuple[bytes, str]]) -> list[bool]:
+        """Verify many (bytes, hash) pairs in one native parallel batch call."""
+        results = [False] * len(pairs)
+        batch_indices: list[int] = []
+        batch_pairs: list[tuple[bytes, bytes]] = []
+        for idx, (data, hashed_string) in enumerate(pairs):
+            try:
+                algorithm, hashed_val = hashed_string.split("$", 2)
+                if algorithm != self.algorithm or hashed_val != hashed_val.lower():
+                    continue
+                expected = bytes.fromhex(hashed_val)
+            except (ValueError, TypeError, IndexError):
+                continue
+            batch_indices.append(idx)
+            batch_pairs.append((data, expected))
+        if batch_pairs:
+            for idx, ok in zip(batch_indices, verify_many_digest("blake3", batch_pairs), strict=True):
+                results[idx] = ok
+        return results

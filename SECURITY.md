@@ -232,10 +232,10 @@ old pepper versions until all hashes have rotated via
 Hash Forge follows security best practices:
 - ✅ No custom cryptography - uses proven libraries
 - ✅ Type safety with mypy strict mode
-- ✅ Comprehensive test coverage (154+ tests)
+- ✅ Comprehensive test coverage (250+ tests)
 - ✅ Constant-time comparison for hash verification
 - ✅ Cryptographically secure random salt generation
-- ✅ Enforced minimum security parameters
+- ✅ Enforced minimum security parameters and DoS verification cost bounds (Argon2, Scrypt, interop PBKDF2)
 
 ### Additional Resources
 
