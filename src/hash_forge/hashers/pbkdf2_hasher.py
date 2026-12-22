@@ -12,6 +12,7 @@ from hash_forge.native import constant_time_eq, pbkdf2_derive, pbkdf2_derive_has
 
 class PBKDF2Sha256Hasher(BaseHasher):
     algorithm: ClassVar[str] = 'pbkdf2_sha256'
+    # Deprecated in v4.1 (will be removed in v5.0): unused since PBKDF2 runs via hash_forge._native / FIPS helper.
     digest: ClassVar[Callable[..., Any]] = hashlib.sha256
     _digest_name: ClassVar[str] = 'sha256'
     _dklen: ClassVar[int] = 32
@@ -91,6 +92,7 @@ class PBKDF2Sha256Hasher(BaseHasher):
 
 class PBKDF2Sha1Hasher(PBKDF2Sha256Hasher):
     algorithm = "pbkdf2_sha1"
+    # Deprecated in v4.1 (will be removed in v5.0): unused since PBKDF2 runs via hash_forge._native / FIPS helper.
     digest = hashlib.sha1
     _digest_name = "sha1"
     _dklen = 20
