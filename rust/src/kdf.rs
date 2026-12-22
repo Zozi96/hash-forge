@@ -29,7 +29,7 @@ pub fn argon2_hash_impl(
     let params = Params::new(memory_cost, time_cost, parallelism, Some(hash_len)).map_err(err)?;
     let ctx = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut salt_bytes = vec![0u8; salt_len];
-    getrandom::getrandom(&mut salt_bytes).map_err(err)?;
+    getrandom::fill(&mut salt_bytes).map_err(err)?;
     let salt = SaltString::encode_b64(&salt_bytes).map_err(err)?;
     let hash = ctx.hash_password(password, &salt).map_err(err)?.to_string();
     Ok(hash)
@@ -112,6 +112,33 @@ pub fn bcrypt_verify_impl(password: &[u8], hash: &str) -> PyResult<bool> {
     }
 }
 
+/// Compute lowercase ASCII-hex SHA-256 pre-hash into a zeroized 64-byte buffer.
+fn sha256_hex_bytes(data: &[u8]) -> Zeroizing<[u8; 64]> {
+    use digest::Digest;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let sum_bytes: [u8; 32] = sha2::Sha256::digest(data).into();
+    let sum = Zeroizing::new(sum_bytes);
+    let mut out = Zeroizing::new([0u8; 64]);
+    for (i, &b) in sum.iter().enumerate() {
+        out[i * 2] = HEX[(b >> 4) as usize];
+        out[i * 2 + 1] = HEX[(b & 0x0f) as usize];
+    }
+    out
+}
+
+/// Hash a password with bcrypt after SHA-256 ASCII-hex pre-hashing (`bcrypt_sha256`).
+/// Accepts passwords of arbitrary length because the 64-byte hex pre-hash is <= 72 bytes.
+pub fn bcrypt_sha256_hash_impl(password: &[u8], cost: u32) -> PyResult<String> {
+    let pre = sha256_hex_bytes(password);
+    bcrypt::hash(*pre, cost).map_err(err)
+}
+
+/// Verify a password against a `bcrypt_sha256` hash string (raw `$2b$...` portion).
+pub fn bcrypt_sha256_verify_impl(password: &[u8], hash: &str) -> PyResult<bool> {
+    let pre = sha256_hex_bytes(password);
+    Ok(bcrypt::verify(*pre, hash).unwrap_or(false))
+}
+
 /// Derive a key with scrypt.
 pub fn scrypt_derive_impl(
     password: &[u8],
@@ -120,7 +147,7 @@ pub fn scrypt_derive_impl(
     r: u32,
     p: u32,
     dklen: usize,
-) -> PyResult<Vec<u8>> {
+) -> PyResult<Zeroizing<Vec<u8>>> {
     if n == 0 || (n & (n - 1)) != 0 {
         return Err(PyValueError::new_err("scrypt n must be a power of two"));
     }
@@ -128,28 +155,29 @@ pub fn scrypt_derive_impl(
     let params = scrypt::Params::new(log_n, r, p, dklen).map_err(err)?;
     let mut out = Zeroizing::new(vec![0u8; dklen]);
     scrypt::scrypt(password, salt, &params, &mut out).map_err(err)?;
-    Ok(out.to_vec())
+    Ok(out)
 }
 
-/// Derive a key with PBKDF2-HMAC (`sha256` or `sha1`).
+/// Derive a key with PBKDF2-HMAC (`sha256`, `sha1`, or `sha512`).
 pub fn pbkdf2_derive_impl(
     password: &[u8],
     salt: &[u8],
     iterations: u32,
     algorithm: &str,
     dklen: usize,
-) -> PyResult<Vec<u8>> {
+) -> PyResult<Zeroizing<Vec<u8>>> {
     let mut out = Zeroizing::new(vec![0u8; dklen]);
     match algorithm {
         "sha256" => pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password, salt, iterations, &mut out),
         "sha1" => pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password, salt, iterations, &mut out),
+        "sha512" => pbkdf2::pbkdf2_hmac::<sha2::Sha512>(password, salt, iterations, &mut out),
         _ => {
             return Err(PyValueError::new_err(
-                "pbkdf2 algorithm must be sha256 or sha1",
+                "pbkdf2 algorithm must be sha256, sha1, or sha512",
             ))
         }
     }
-    Ok(out.to_vec())
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -217,5 +245,27 @@ mod tests {
             hex,
             "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
         );
+        // PBKDF2-HMAC-SHA512("password", "salt", 1)
+        let out = pbkdf2_derive_impl(b"password", b"salt", 1, "sha512", 64).unwrap();
+        let hex: String = out.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            hex,
+            "867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5d513554e1c8cf252c02d470a285a0501bad999bfe943c08f050235d7d68b1da55e63f73b60a57fce"
+        );
+    }
+
+    #[test]
+    fn bcrypt_sha256_roundtrip_and_v3_vector() {
+        let v3 = "$2b$12$CTIsjeP4SfyNUviPbR7n9eMR33Imb93hSL4OsGWnWj56xQvL4Y1BW";
+        assert!(bcrypt_sha256_verify_impl(b"correct horse battery staple", v3).unwrap());
+        assert!(!bcrypt_sha256_verify_impl(b"wrong", v3).unwrap());
+
+        let long_pw = vec![b'a'; 120];
+        let hash = bcrypt_sha256_hash_impl(&long_pw, 12).unwrap();
+        assert!(hash.starts_with("$2b$12$"));
+        assert!(bcrypt_sha256_verify_impl(&long_pw, &hash).unwrap());
+        let mut wrong_pw = long_pw.clone();
+        wrong_pw.push(b'x');
+        assert!(!bcrypt_sha256_verify_impl(&wrong_pw, &hash).unwrap());
     }
 }

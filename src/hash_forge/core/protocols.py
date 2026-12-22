@@ -2,7 +2,9 @@ import importlib
 from abc import abstractmethod
 from types import ModuleType
 from typing import ClassVar, Protocol
+from warnings import warn
 
+# Deprecated in v4.1 (will be removed in v5.0): all built-in algorithms use hash_forge._native.
 EXTRA_BY_MODULE: dict[str, str] = {
     "argon2": "argon2",
     "bcrypt": "bcrypt",
@@ -22,6 +24,7 @@ def get_algorithm_token(hashed_string: str) -> str | None:
 
 class PHasher(Protocol):
     algorithm: ClassVar[str]
+    # Deprecated in v4.1 (will be removed in v5.0): built-in hashers use hash_forge._native.
     library_module: ClassVar[str | None] = None
 
     def can_handle(self, hashed_string: str) -> bool:
@@ -103,6 +106,12 @@ class PHasher(Protocol):
             ImportError: If the module cannot be imported, with a message suggesting
                         the required third-party library to install.
         """
+        warn(
+            "PHasher.load_library() is deprecated and will be removed in hash-forge v5.0; "
+            "all built-in algorithms now use hash_forge._native.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         try:
             return importlib.import_module(name=name)
         except ImportError:

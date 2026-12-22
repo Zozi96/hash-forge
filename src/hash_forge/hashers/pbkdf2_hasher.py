@@ -1,17 +1,17 @@
 import binascii
 import hashlib
-import os
 from collections.abc import Callable
 from typing import Any, ClassVar
 
 from hash_forge.config.settings import DEFAULT_PBKDF2_ITERATIONS, DEFAULT_PBKDF2_SALT_LENGTH, MIN_PBKDF2_ITERATIONS
 from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
 from hash_forge.exceptions import InvalidHasherError
-from hash_forge.native import constant_time_eq, pbkdf2_derive, pbkdf2_derive_hashlib
+from hash_forge.native import constant_time_eq, pbkdf2_derive, pbkdf2_derive_hashlib, random_bytes
 
 
 class PBKDF2Sha256Hasher(BaseHasher):
     algorithm: ClassVar[str] = 'pbkdf2_sha256'
+    # Deprecated in v4.1 (will be removed in v5.0): unused since PBKDF2 runs via hash_forge._native / FIPS helper.
     digest: ClassVar[Callable[..., Any]] = hashlib.sha256
     _digest_name: ClassVar[str] = 'sha256'
     _dklen: ClassVar[int] = 32
@@ -44,14 +44,14 @@ class PBKDF2Sha256Hasher(BaseHasher):
 
     def _do_hash(self, string: str) -> str:
         """Hash using PBKDF2 algorithm."""
-        salt: str = binascii.hexlify(os.urandom(self.salt_length)).decode('ascii')
+        salt: str = binascii.hexlify(random_bytes(self.salt_length)).decode('ascii')
         dk: bytes = self._derive(string.encode(), salt.encode(), self.iterations)
         hashed: str = binascii.hexlify(dk).decode('ascii')
         return f'{self.algorithm}${self.iterations}${salt}${hashed}'
 
     def hash_bytes(self, data: bytes | memoryview) -> str:
         """Hash raw bytes with PBKDF2 (no text encoding step)."""
-        salt: str = binascii.hexlify(os.urandom(self.salt_length)).decode('ascii')
+        salt: str = binascii.hexlify(random_bytes(self.salt_length)).decode('ascii')
         dk: bytes = self._derive(bytes(data), salt.encode(), self.iterations)
         return f'{self.algorithm}${self.iterations}${salt}${binascii.hexlify(dk).decode("ascii")}'
 
@@ -91,6 +91,7 @@ class PBKDF2Sha256Hasher(BaseHasher):
 
 class PBKDF2Sha1Hasher(PBKDF2Sha256Hasher):
     algorithm = "pbkdf2_sha1"
+    # Deprecated in v4.1 (will be removed in v5.0): unused since PBKDF2 runs via hash_forge._native / FIPS helper.
     digest = hashlib.sha1
     _digest_name = "sha1"
     _dklen = 20

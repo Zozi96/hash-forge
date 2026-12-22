@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import re
 from typing import Any
 
@@ -153,9 +152,7 @@ def verify_interop(
             expected = _b64_decode_nopad(match.group(4))
             if not (1 <= len(expected) <= MAX_INTEROP_DKLEN):
                 return False
-            if variant == "sha512":
-                derived = hashlib.pbkdf2_hmac("sha512", data, salt, rounds, dklen=len(expected))
-            elif use_hashlib_pbkdf2:
+            if use_hashlib_pbkdf2:
                 derived = pbkdf2_derive_hashlib(data, salt, rounds, variant, len(expected))
             else:
                 derived = pbkdf2_derive(data, salt, rounds, variant, len(expected))

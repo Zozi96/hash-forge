@@ -36,3 +36,33 @@ def test_native_returns_real_python_bytes(tmp_path: Path) -> None:
 
     assert isinstance(_native.scrypt_derive(b"pw", b"salt", 1024, 8, 1, 32), bytes)
     assert isinstance(_native.pbkdf2_derive(b"pw", b"salt", 1, "sha256", 32), bytes)
+
+
+def test_native_is_mandatory_without_fallbacks() -> None:
+    import pytest
+
+    from hash_forge import native
+    from hash_forge.core.protocols import PHasher
+
+    assert native.NATIVE_AVAILABLE is True
+    assert native.native_available() is True
+
+    native_source = Path(native.__file__).read_text(encoding="utf-8")
+    assert "importlib.import_module" not in native_source
+    assert "Crypto.Hash.RIPEMD160" not in native_source
+
+    class _DummyHasher(PHasher):
+        algorithm = "dummy"
+
+        def hash(self, _string: str, /) -> str:
+            return _string
+
+        def verify(self, _string: str, _hashed_string: str, /) -> bool:
+            return _string == _hashed_string
+
+        def needs_rehash(self, _hashed_string: str, /) -> bool:
+            return False
+
+    with pytest.warns(DeprecationWarning, match="load_library\\(\\) is deprecated"):
+        _DummyHasher().load_library("math")
+

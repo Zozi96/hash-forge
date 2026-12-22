@@ -8,7 +8,7 @@ use std::io::Read;
 use subtle::ConstantTimeEq;
 
 use crate::digests::{
-    blake2b_digest_impl, digest_bytes_impl, validate_blake2b_params, Blake2bStream,
+    blake2b_digest_impl, digest_bytes_impl, hex_encode, validate_blake2b_params, Blake2bStream,
 };
 
 const MIN_CHUNK_SIZE: u64 = 4 * 1024;
@@ -168,16 +168,6 @@ pub fn hash_many_blake2b_impl<T: AsRef<[u8]> + Sync>(
         .collect()
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
-}
-
 /// Parallel batch salted digest (e.g. `sha3_256`/`sha3_512`): generates a
 /// CSPRNG hex salt per item and hashes `item || salt_hex_bytes`.
 pub fn hash_many_salted_impl<T: AsRef<[u8]> + Sync>(
@@ -190,7 +180,7 @@ pub fn hash_many_salted_impl<T: AsRef<[u8]> + Sync>(
         .par_iter()
         .map(|item| {
             let mut raw_salt = vec![0u8; salt_len];
-            getrandom::getrandom(&mut raw_salt)
+            getrandom::fill(&mut raw_salt)
                 .map_err(|e| PyValueError::new_err(format!("getrandom failed: {e}")))?;
             let salt_hex = hex_encode(&raw_salt);
             let mut hasher = DynHasher::new(algorithm)?;

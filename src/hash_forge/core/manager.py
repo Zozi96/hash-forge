@@ -1,8 +1,6 @@
 """Hash Manager - Main orchestrator for hash operations."""
 
 import base64
-import hashlib
-import hmac as hmac_module
 import os
 import threading
 from types import TracebackType
@@ -20,6 +18,7 @@ from hash_forge.native import (
     DEFAULT_ARGON2_MAX_MEMORY_COST,
     DEFAULT_ARGON2_MAX_PARALLELISM,
     DEFAULT_ARGON2_MAX_TIME_COST,
+    hmac_sha256_hex,
 )
 from hash_forge.policy import PasswordHashPolicy, canonical_algorithm, classify_algorithm
 from hash_forge.types import AlgorithmType
@@ -135,7 +134,7 @@ class HashManager(AsyncHashMixin):
     @staticmethod
     def _apply_pepper(string: str, pepper: bytes) -> str:
         """Key a password with a pepper (HMAC-SHA256, hex encoded)."""
-        return hmac_module.new(pepper, string.encode(), hashlib.sha256).hexdigest()
+        return hmac_sha256_hex(pepper, string.encode())
 
     @staticmethod
     def _split_pepper_suffix(hashed_string: str) -> tuple[str, str | None]:

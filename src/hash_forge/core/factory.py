@@ -106,16 +106,12 @@ def register_default_hashers() -> None:
     ]
 
     for module_path, hasher_classes in hasher_imports:
-        try:
-            module = __import__(module_path, fromlist=hasher_classes)
-            for hasher_name in hasher_classes:
-                hasher_class = getattr(module, hasher_name)
-                # Auto-register using the hasher's algorithm attribute
-                if hasattr(hasher_class, "algorithm"):
-                    HasherFactory.register_class(hasher_class.algorithm, hasher_class)
-        except ImportError:
-            # Silently skip if optional dependencies are not installed
-            pass
+        module = __import__(module_path, fromlist=hasher_classes)
+        for hasher_name in hasher_classes:
+            hasher_class = getattr(module, hasher_name)
+            # Auto-register using the hasher's algorithm attribute
+            if hasattr(hasher_class, "algorithm"):
+                HasherFactory.register_class(hasher_class.algorithm, hasher_class)
 
     if "blake2" in HasherFactory._registry:
         HasherFactory.register_alias("blake2b", "blake2")

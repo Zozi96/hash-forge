@@ -1,6 +1,4 @@
 import base64
-import hmac
-import secrets
 from typing import Any, ClassVar
 
 from hash_forge.config.settings import (
@@ -16,7 +14,7 @@ from hash_forge.config.settings import (
 )
 from hash_forge.core.protocols import PHasher
 from hash_forge.exceptions import InvalidHasherError
-from hash_forge.native import scrypt_derive
+from hash_forge.native import constant_time_eq, random_bytes, scrypt_derive
 
 
 class ScryptHasher(PHasher):
@@ -115,7 +113,7 @@ class ScryptHasher(PHasher):
             stored_len = len(base64.b64decode(stored_hash)) if stored_hash else self.dklen
             hashed = scrypt_derive(bytes(data), salt.encode(), n, r, p, stored_len)
             computed = base64.b64encode(hashed).decode("ascii").strip()
-            return hmac.compare_digest(stored_hash, computed)
+            return constant_time_eq(stored_hash.encode("utf-8"), computed.encode("ascii"))
         except (ValueError, TypeError):
             return False
 
@@ -140,7 +138,7 @@ class ScryptHasher(PHasher):
             stored_len = len(base64.b64decode(stored_hash)) if stored_hash else self.dklen
             hashed = scrypt_derive(_string.encode(), salt.encode(), n, r, p, stored_len)
             computed = base64.b64encode(hashed).decode("ascii").strip()
-            return hmac.compare_digest(stored_hash, computed)
+            return constant_time_eq(stored_hash.encode("utf-8"), computed.encode("ascii"))
         except (ValueError, TypeError):
             return False
 
@@ -186,7 +184,7 @@ class ScryptHasher(PHasher):
         Returns:
             str: A string representing the generated salt.
         """
-        return base64.b64encode(secrets.token_bytes(self.salt_length)).decode("ascii")
+        return base64.b64encode(random_bytes(self.salt_length)).decode("ascii")
 
     @staticmethod
     def _is_power_of_two(value: int) -> bool:
