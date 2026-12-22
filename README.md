@@ -4,6 +4,8 @@
 
 **Hash Forge** is a lightweight Python library designed to simplify the process of hashing and verifying data using a variety of secure hashing algorithms.
 
+📖 **[Documentation](https://zozi96.github.io/hash-forge/)** — full guide, algorithm reference, and API docs.
+
 ## Overview
 
 Hash Forge is a flexible and secure hash management tool that supports multiple hashing algorithms. This tool allows you to hash and verify data using popular hash algorithms, making it easy to integrate into projects where password hashing or data integrity is essential.
