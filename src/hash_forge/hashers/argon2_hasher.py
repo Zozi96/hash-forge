@@ -6,7 +6,7 @@ PHC string produced by argon2-cffi, e.g.
 by argon2-cffi verify here and vice versa.
 """
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from hash_forge.config.settings import (
     DEFAULT_ARGON2_HASH_LEN,
@@ -111,6 +111,24 @@ class Argon2Hasher(PHasher):
     def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
         """Verify raw bytes against an ``argon2<PHC>`` hash."""
         return argon2_verify(bytes(data), self._to_phc(_hashed_string))
+
+    def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
+        """Parse PHC parameters for HashManager.inspect()."""
+        phc = self._to_phc(hashed_string)
+        parts = phc.split("$")
+        # ['', 'argon2id', 'v=19', 'm=..,t=..,p=..', '<salt>', '<hash>']
+        if len(parts) != 6 or parts[1] not in {"argon2id", "argon2i", "argon2d"}:
+            return None
+        params: dict[str, Any] = {"algorithm": self.algorithm}
+        for item in parts[3].split(","):
+            key, _, value = item.partition("=")
+            if key == "m":
+                params["memory_cost"] = int(value)
+            elif key == "t":
+                params["time_cost"] = int(value)
+            elif key == "p":
+                params["parallelism"] = int(value)
+        return params
 
     def needs_rehash(self, _hashed_string: str, /) -> bool:
         """True when the stored PHC parameters differ from this hasher's."""

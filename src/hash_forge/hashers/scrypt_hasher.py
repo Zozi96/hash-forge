@@ -1,7 +1,7 @@
 import base64
 import hmac
 import secrets
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from hash_forge.config.settings import (
     DEFAULT_SCRYPT_MAX_N,
@@ -163,6 +163,21 @@ class ScryptHasher(PHasher):
             return n_int != self.work_factor or r_int != self.block_size or p_int != self.parallelism
         except (ValueError, TypeError):
             return False
+
+    def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
+        """Parse stored parameters for HashManager.inspect()."""
+        parts = hashed_string.split("$", 5)
+        if len(parts) != 6 or parts[0] != self.algorithm:
+            return None
+        try:
+            return {
+                "algorithm": self.algorithm,
+                "work_factor": int(parts[1]),
+                "block_size": int(parts[3]),
+                "parallelism": int(parts[4]),
+            }
+        except ValueError:
+            return None
 
     def generate_salt(self) -> str:
         """
