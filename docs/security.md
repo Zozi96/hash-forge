@@ -47,8 +47,17 @@ a hostile stored hash cannot force unbounded work.
   `cargo fmt --check` on every PR.
 - **Constant-time comparison** via `subtle`; secret buffers are wiped
   with `zeroize`; salts come from a CSPRNG (`getrandom`).
+- **Rust-owned secret containers:** rotating peppers (`PepperRing`) and
+  BLAKE2b keys (`Blake2Key`) live in `Zeroizing<Vec<u8>>` inside Rust
+  and are wiped deterministically on `Drop` or `.close()` (e.g.
+  `with HashManager(...) as mgr:`). Note the CPython boundary: immutable
+  `str`/`bytes` objects passed by your application cannot be wiped in
+  place by Rust, and legacy `v4.x` compatibility properties
+  (`manager.pepper`, `manager.previous_peppers`, `blake2.key`) return
+  copies on the Python heap when accessed.
 - **Zero external Python runtime dependencies** since v4.0 — the
-  Python supply-chain surface is the wheel itself.
+  Python supply-chain surface is the wheel itself, and `cargo audit` +
+  `cargo deny` run on every PR.
 - **FIPS path:** the Rust crates are not FIPS-validated modules. Use
   `PasswordHashPolicy.fips()`, whose PBKDF2 hasher runs with
   `backend="hashlib"` and derives exclusively through OS OpenSSL

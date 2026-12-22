@@ -4,12 +4,13 @@ import binascii
 import os
 from typing import Any, ClassVar
 
-from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
+from hash_forge.core.base_hasher import BaseHasher
 from hash_forge.native import (
     constant_time_eq,
     digest_bytes,
     hash_file_bytes,
     hash_many_salted_digest,
+    parse_builtin_hash,
     random_bytes,
     verify_many_salted_digest,
 )
@@ -47,14 +48,10 @@ class SHA3Hasher(BaseHasher):
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse hash format: ``algorithm$salt$hash``."""
-        parsed = SimpleHashParser.parse_dollar_separated(hashed_string, 3)
-        if parsed and len(parsed["parts"]) == 2:
-            return {
-                "algorithm": parsed["algorithm"],
-                "salt": parsed["parts"][0],
-                "hash": parsed["parts"][1],
-            }
-        return None
+        parsed = parse_builtin_hash(hashed_string)
+        if parsed is None or parsed.get("algorithm") != self.algorithm:
+            return None
+        return parsed
 
     def _do_verify(self, string: str, parsed: dict[str, Any]) -> bool:
         """Re-derive the hash with the stored salt and compare in constant time."""

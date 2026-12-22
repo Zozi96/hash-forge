@@ -1,0 +1,9 @@
+//! Pure-Rust cryptographic domain layer (zero `pyo3` dependencies).
+
+pub mod digests;
+pub mod error;
+pub mod formats;
+pub mod interop;
+pub mod kdf;
+pub mod secrets;
+pub mod streaming;

@@ -4,9 +4,9 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 from hash_forge.config.settings import DEFAULT_PBKDF2_ITERATIONS, DEFAULT_PBKDF2_SALT_LENGTH, MIN_PBKDF2_ITERATIONS
-from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
+from hash_forge.core.base_hasher import BaseHasher
 from hash_forge.exceptions import InvalidHasherError
-from hash_forge.native import constant_time_eq, pbkdf2_derive, pbkdf2_derive_hashlib, random_bytes
+from hash_forge.native import constant_time_eq, parse_builtin_hash, pbkdf2_derive, pbkdf2_derive_hashlib, random_bytes
 
 
 class PBKDF2Sha256Hasher(BaseHasher):
@@ -65,18 +65,10 @@ class PBKDF2Sha256Hasher(BaseHasher):
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse PBKDF2 hash format: algorithm$iterations$salt$hash."""
-        parsed = SimpleHashParser.parse_dollar_separated(hashed_string, 4)
-        if parsed and len(parsed['parts']) == 3:
-            try:
-                return {
-                    'algorithm': parsed['algorithm'],
-                    'iterations': int(parsed['parts'][0]),
-                    'salt': parsed['parts'][1],
-                    'hash': parsed['parts'][2]
-                }
-            except ValueError:
-                return None
-        return None
+        parsed = parse_builtin_hash(hashed_string)
+        if parsed is None or parsed.get("algorithm") != self.algorithm:
+            return None
+        return parsed
 
     def _do_verify(self, string: str, parsed: dict[str, Any]) -> bool:
         """Verify using PBKDF2 algorithm."""

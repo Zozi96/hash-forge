@@ -18,7 +18,7 @@ from hash_forge.native import (
     DEFAULT_ARGON2_MAX_MEMORY_COST,
     DEFAULT_ARGON2_MAX_PARALLELISM,
     DEFAULT_ARGON2_MAX_TIME_COST,
-    hmac_sha256_hex,
+    NativePepperRing,
 )
 from hash_forge.policy import PasswordHashPolicy, canonical_algorithm, classify_algorithm
 from hash_forge.types import AlgorithmType
@@ -83,17 +83,20 @@ class HashManager(AsyncHashMixin):
         self.max_memory_mb = max_memory_mb
         self.acquire_timeout = acquire_timeout
         self._init_pool_state()
-        # Rotating pepper (ticket #44). When set, passwords are pre-keyed
-        # with HMAC-SHA256(pepper, password) before hashing and the hash
-        # carries a ``$pepper:<id>`` suffix so old peppers keep verifying
-        # (via previous_peppers) and are flagged for rehash/rotation.
+        # Rotating pepper stored inside a Rust Zeroizing container (tickets #44, #53).
         _validate_pepper_id(pepper_id)
-        self.pepper: bytes | None = _encode_pepper(pepper, "pepper") if pepper is not None else None
-        self.pepper_id = pepper_id
-        self.previous_peppers: dict[str, bytes] = {}
+        current_pepper = _encode_pepper(pepper, "pepper") if pepper is not None else None
+        prev_encoded: dict[str, bytes] = {}
         for key, value in (previous_peppers or {}).items():
             _validate_pepper_id(key)
-            self.previous_peppers[key] = _encode_pepper(value, f"previous_peppers[{key!r}]")
+            prev_encoded[key] = _encode_pepper(value, f"previous_peppers[{key!r}]")
+        self.pepper_id = pepper_id
+        self._pepper_ring: NativePepperRing | None = (
+            NativePepperRing(pepper_id, current_pepper, prev_encoded)
+            if current_pepper is not None or prev_encoded
+            else None
+        )
+        self._had_active_pepper: bool = current_pepper is not None
         self._dummy_hash: str | None = None
         self._dummy_lock = threading.Lock()
         logger.info(
@@ -101,6 +104,38 @@ class HashManager(AsyncHashMixin):
             len(hashers),
             self.preferred_hasher.algorithm,
         )
+
+    @property
+    def has_pepper(self) -> bool:
+        """Return True when an active, unclosed pepper is configured."""
+        return self._pepper_ring is not None and self._pepper_ring.has_pepper
+
+    @property
+    def previous_pepper_ids(self) -> frozenset[str]:
+        """Return the IDs of retired peppers retained for verification."""
+        if self._pepper_ring is None:
+            return frozenset()
+        return frozenset(self._pepper_ring.previous_pepper_ids)
+
+    @property
+    def pepper(self) -> bytes | None:
+        """Active pepper bytes (v4.x compatibility copy; prefer ``has_pepper`` / ``close()``)."""
+        if self._pepper_ring is None:
+            return None
+        return self._pepper_ring.pepper_bytes()
+
+    @property
+    def previous_peppers(self) -> dict[str, bytes]:
+        """Previous pepper bytes (v4.x compatibility copy; prefer ``previous_pepper_ids``)."""
+        if self._pepper_ring is None:
+            return {}
+        return self._pepper_ring.previous_peppers_bytes()
+
+    def close(self) -> None:
+        """Shut down the executor pool and deterministically wipe stored peppers."""
+        super().close()
+        if self._pepper_ring is not None:
+            self._pepper_ring.close()
 
     def __enter__(self) -> "HashManager":
         return self
@@ -112,6 +147,61 @@ class HashManager(AsyncHashMixin):
         exc_tb: TracebackType | None,
     ) -> None:
         self.close()
+
+    def _pepper_hash_builtin(self, password: bytes) -> str | None:
+        """Run pepper HMAC + KDF atomically in Rust for un-subclassed built-ins."""
+        ring = self._pepper_ring
+        if ring is None or not ring.has_pepper:
+            return None
+        hasher = self.preferred_hasher
+        inst_dict = getattr(hasher, "__dict__", None)
+        if inst_dict and ({"hash", "_do_hash", "_derive"} & inst_dict.keys()):
+            return None
+
+        from hash_forge.hashers.argon2_hasher import Argon2Hasher
+        from hash_forge.hashers.bcrypt_hasher import _DEFAULT_SHA256_DIGEST, BCryptHasher, BCryptSha256Hasher
+        from hash_forge.hashers.pbkdf2_hasher import PBKDF2Sha1Hasher, PBKDF2Sha256Hasher
+        from hash_forge.hashers.scrypt_hasher import ScryptHasher
+
+        if type(hasher) is Argon2Hasher:
+            return ring.pepper_and_argon2_hash(
+                password,
+                hasher._time_cost,
+                hasher._memory_cost,
+                hasher._parallelism,
+                hasher._hash_len,
+                hasher._salt_len,
+            )
+        if type(hasher) is BCryptHasher:
+            return ring.pepper_and_bcrypt_hash(password, hasher.rounds, False)
+        if type(hasher) is BCryptSha256Hasher and hasher.digest is _DEFAULT_SHA256_DIGEST:
+            return ring.pepper_and_bcrypt_hash(password, hasher.rounds, True)
+        if type(hasher) is ScryptHasher:
+            return ring.pepper_and_scrypt_hash(
+                password,
+                hasher.work_factor,
+                hasher.block_size,
+                hasher.parallelism,
+                hasher.dklen,
+                hasher.salt_length,
+            )
+        if type(hasher) is PBKDF2Sha256Hasher and hasher.backend == "native":
+            return ring.pepper_and_pbkdf2_hash(
+                password,
+                hasher.iterations,
+                "sha256",
+                hasher._dklen,
+                hasher.salt_length,
+            )
+        if type(hasher) is PBKDF2Sha1Hasher and hasher.backend == "native":
+            return ring.pepper_and_pbkdf2_hash(
+                password,
+                hasher.iterations,
+                "sha1",
+                hasher._dklen,
+                hasher.salt_length,
+            )
+        return None
 
     def hash(self, string: str) -> str:
         """
@@ -125,15 +215,22 @@ class HashManager(AsyncHashMixin):
         """
         if self.policy is not None:
             self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
-        if self.pepper is not None:
-            base = self.preferred_hasher.hash(self._apply_pepper(string, self.pepper))
+        if self._had_active_pepper and self._pepper_ring is not None and self._pepper_ring.is_closed:
+            raise ValueError("PepperRing is closed")
+        if self._pepper_ring is not None and self._pepper_ring.has_pepper:
+            atomic = self._pepper_hash_builtin(string.encode())
+            if atomic is not None:
+                return atomic
+            base = self.preferred_hasher.hash(self._pepper_ring.apply_current(string.encode()))
             return f"{base}$pepper:{self.pepper_id}"
         return self.preferred_hasher.hash(string)
 
-    # --- Pepper helpers (ticket #44) ---
+    # --- Pepper helpers (ticket #44 / #53) ---
     @staticmethod
     def _apply_pepper(string: str, pepper: bytes) -> str:
         """Key a password with a pepper (HMAC-SHA256, hex encoded)."""
+        from hash_forge.native import hmac_sha256_hex
+
         return hmac_sha256_hex(pepper, string.encode())
 
     @staticmethod
@@ -146,11 +243,11 @@ class HashManager(AsyncHashMixin):
 
     def _pepper_for(self, pepper_id: str | None) -> bytes | None:
         """Return the pepper bytes for a stored pepper id, if known."""
-        if pepper_id is None:
+        if pepper_id is None or self._pepper_ring is None:
             return None
-        if self.pepper is not None and pepper_id == self.pepper_id:
-            return self.pepper
-        return self.previous_peppers.get(pepper_id)
+        if self._pepper_ring.has_pepper and pepper_id == self.pepper_id:
+            return self._pepper_ring.pepper_bytes()
+        return self._pepper_ring.previous_peppers_bytes().get(pepper_id)
 
     def _argon2_verify_caps(self) -> tuple[int, int, int]:
         hasher = self.hasher_map.get("argon2")
@@ -178,12 +275,15 @@ class HashManager(AsyncHashMixin):
             bool: True if the string matches the hashed string, False otherwise.
         """
         base_hash, stored_pepper_id = self._split_pepper_suffix(hashed_string)
-        if stored_pepper_id is not None or self.pepper is not None:
-            pepper = self._pepper_for(stored_pepper_id) if stored_pepper_id is not None else None
-            if stored_pepper_id is not None and pepper is None:
-                return False
-            candidate = self._apply_pepper(string, pepper) if pepper is not None else string
-            return self._verify_inner(candidate, base_hash)
+        if stored_pepper_id is not None or self.has_pepper:
+            if stored_pepper_id is not None:
+                if self._pepper_ring is None or self._pepper_ring.is_closed:
+                    return False
+                peppered = self._pepper_ring.apply_for(stored_pepper_id, string.encode())
+                if peppered is None:
+                    return False
+                return self._verify_inner(peppered, base_hash)
+            return self._verify_inner(string, base_hash)
         return self._verify_inner(string, hashed_string)
 
     def _verify_inner(self, string: str, hashed_string: str) -> bool:
@@ -259,7 +359,7 @@ class HashManager(AsyncHashMixin):
         else:
             # Unknown/custom hasher: fall back to hashing a dummy constant once.
             return self.hash("hash-forge-dummy-password")
-        if self.pepper is not None:
+        if self.has_pepper:
             return f"{base}$pepper:{self.pepper_id}"
         return base
 
@@ -291,9 +391,9 @@ class HashManager(AsyncHashMixin):
             bool: True if the hashed string needs to be rehashed, False otherwise.
         """
         base_hash, stored_pepper_id = self._split_pepper_suffix(hashed_string)
-        if self.pepper is not None and stored_pepper_id != self.pepper_id:
+        if self.has_pepper and stored_pepper_id != self.pepper_id:
             return True
-        if stored_pepper_id is not None and self.pepper is None:
+        if stored_pepper_id is not None and not self.has_pepper:
             return True
         hashed_string = base_hash
         if detect_format(hashed_string) is not None:
@@ -378,13 +478,13 @@ class HashManager(AsyncHashMixin):
         """Hash many items; digest hashers use one native parallel batch call."""
         if self.policy is not None:
             self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
+        if self._had_active_pepper and self._pepper_ring is not None and self._pepper_ring.is_closed:
+            raise ValueError("PepperRing is closed")
         batch = getattr(self.preferred_hasher, "hash_many_bytes", None)
         if batch is not None:
-            if self.pepper is not None:
-                peppered = [
-                    self._apply_pepper(item.decode() if isinstance(item, bytes) else item, self.pepper).encode()
-                    for item in items
-                ]
+            if self._pepper_ring is not None and self._pepper_ring.has_pepper:
+                raw_items = [item if isinstance(item, bytes) else item.encode() for item in items]
+                peppered = [p.encode("ascii") for p in self._pepper_ring.apply_many_current(raw_items)]
                 return [f"{result}$pepper:{self.pepper_id}" for result in batch(peppered)]
             byte_items = [item if isinstance(item, bytes) else item.encode() for item in items]
             return [str(result) for result in batch(byte_items)]
@@ -394,7 +494,7 @@ class HashManager(AsyncHashMixin):
         """Verify many (data, hash) pairs in order; homogeneous digest batches use rayon."""
         if not pairs:
             return []
-        if self.pepper is None:
+        if self._pepper_ring is None:
             target_hasher: PHasher | None = None
             homogeneous = True
             for _, hashed in pairs:

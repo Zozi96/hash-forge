@@ -28,6 +28,7 @@ pbkdf2 = "0.12"
 hmac = "0.12"
 sha1 = "0.10"
 zeroize = "1"
+base64ct = { version = "1.8", features = ["alloc"] }
 
 [profile.release]
 opt-level = 3

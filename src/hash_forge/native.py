@@ -181,3 +181,104 @@ def pbkdf2_derive_hashlib(password: bytes, salt: bytes, iterations: int, algorit
     module provided by the operating system / Python build.
     """
     return hashlib.pbkdf2_hmac(algorithm, password, salt, iterations, dklen=dklen)
+
+
+# --- Wire format parsing & interop (ticket #52) ---
+
+
+def detect_interop_format(hashed: str) -> str | None:
+    """Detect foreign PHC/Passlib/Django hash format in Rust."""
+    return _native.detect_interop_format(hashed)
+
+
+def canonical_interop_algorithm(fmt: str, hashed: str) -> str:
+    """Map detected foreign format to canonical hash-forge algorithm name."""
+    return _native.canonical_interop_algorithm(fmt, hashed)
+
+
+def inspect_interop(hashed: str) -> dict[str, object] | None:
+    """Return inspect metadata for a foreign hash string."""
+    return _native.inspect_interop(hashed)
+
+
+def parse_interop_pbkdf2(hashed: str) -> tuple[str, int, bytes, bytes] | None:
+    """Extract ``(digest_name, iterations, salt, expected)`` for foreign PBKDF2 hashes (FIPS path)."""
+    return _native.parse_interop_pbkdf2(hashed)
+
+
+def verify_interop(
+    password: bytes,
+    hashed: str,
+    max_argon2_memory_cost: int = DEFAULT_ARGON2_MAX_MEMORY_COST,
+    max_argon2_time_cost: int = DEFAULT_ARGON2_MAX_TIME_COST,
+    max_argon2_parallelism: int = DEFAULT_ARGON2_MAX_PARALLELISM,
+) -> bool:
+    """Verify a password against a foreign-format hash in Rust (non-FIPS path)."""
+    return _native.verify_interop(
+        password,
+        hashed,
+        max_argon2_memory_cost,
+        max_argon2_time_cost,
+        max_argon2_parallelism,
+    )
+
+
+def parse_builtin_hash(hashed: str) -> dict[str, object] | None:
+    """Strictly parse a built-in hash-forge wire string in Rust."""
+    return _native.parse_builtin_hash(hashed)
+
+
+def scrypt_hash(
+    password: bytes,
+    work_factor: int,
+    block_size: int,
+    parallelism: int,
+    dklen: int,
+    salt_len: int,
+) -> str:
+    """Generate a formatted ``scrypt$<N>$<b64_salt>$<r>$<p>$<b64_hash>`` string in Rust."""
+    return _native.scrypt_hash(password, work_factor, block_size, parallelism, dklen, salt_len)
+
+
+def scrypt_verify(
+    password: bytes,
+    hashed: str,
+    min_n: int,
+    min_r: int,
+    min_p: int,
+    max_n: int,
+    max_r: int,
+    max_p: int,
+    default_dklen: int,
+) -> bool:
+    """Verify a formatted scrypt hash in Rust using constant-time base64 and subtle."""
+    return _native.scrypt_verify(password, hashed, min_n, min_r, min_p, max_n, max_r, max_p, default_dklen)
+
+
+def scrypt_needs_rehash(
+    hashed: str,
+    work_factor: int,
+    block_size: int,
+    parallelism: int,
+    min_n: int,
+    min_r: int,
+    min_p: int,
+    max_n: int,
+    max_r: int,
+    max_p: int,
+) -> bool:
+    """Check whether a formatted scrypt hash needs rehashing in Rust."""
+    return _native.scrypt_needs_rehash(
+        hashed, work_factor, block_size, parallelism, min_n, min_r, min_p, max_n, max_r, max_p
+    )
+
+
+def estimate_hash_memory_mb(hashed: str) -> float | None:
+    """Estimate peak MiB needed to verify a stored native or foreign hash string."""
+    return _native.estimate_hash_memory_mb(hashed)
+
+
+# --- Zeroizing secret containers (ticket #53) ---
+
+NativePepperRing = _native.NativePepperRing
+NativeBlake2Key = _native.NativeBlake2Key

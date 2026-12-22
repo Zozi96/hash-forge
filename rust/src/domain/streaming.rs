@@ -1,15 +1,14 @@
 //! File streaming and parallel batch digests.
 
 use digest::Digest;
-use pyo3::exceptions::PyValueError;
-use pyo3::prelude::*;
 use rayon::prelude::*;
 use std::io::Read;
 use subtle::ConstantTimeEq;
 
-use crate::digests::{
+use crate::domain::digests::{
     blake2b_digest_impl, digest_bytes_impl, hex_encode, validate_blake2b_params, Blake2bStream,
 };
+use crate::domain::error::{CoreError, CoreResult};
 
 const MIN_CHUNK_SIZE: u64 = 4 * 1024;
 const MAX_CHUNK_SIZE: u64 = 256 * 1024;
@@ -29,7 +28,7 @@ enum DynHasher {
 }
 
 impl DynHasher {
-    fn new(algorithm: &str) -> PyResult<Self> {
+    fn new(algorithm: &str) -> CoreResult<Self> {
         Ok(match algorithm {
             "blake3" => Self::Blake3(Box::new(blake3::Hasher::new())),
             "sha3_256" => Self::Sha3_256(sha3::Sha3_256::new()),
@@ -41,10 +40,10 @@ impl DynHasher {
             "sha384" => Self::Sha384(sha2::Sha384::new()),
             "blake2b" => Self::Blake2bVar(
                 <blake2::Blake2bVar as digest::VariableOutput>::new(64)
-                    .map_err(|_| PyValueError::new_err("invalid blake2b size"))?,
+                    .map_err(|_| CoreError::InvalidParameter("invalid blake2b size".into()))?,
             ),
             _ => {
-                return Err(PyValueError::new_err(format!(
+                return Err(CoreError::UnsupportedAlgorithm(format!(
                     "unsupported streaming algorithm: {algorithm}"
                 )))
             }
@@ -92,14 +91,11 @@ fn chunk_size_for(path: &str) -> usize {
         .unwrap_or(DEFAULT_CHUNK_SIZE)
 }
 
-fn stream_file(path: &str, mut on_chunk: impl FnMut(&[u8])) -> PyResult<()> {
-    let mut file = std::fs::File::open(path)
-        .map_err(|e| PyValueError::new_err(format!("cannot open file: {e}")))?;
+fn stream_file(path: &str, mut on_chunk: impl FnMut(&[u8])) -> CoreResult<()> {
+    let mut file = std::fs::File::open(path)?;
     let mut buf = vec![0u8; chunk_size_for(path)];
     loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|e| PyValueError::new_err(format!("read failed: {e}")))?;
+        let n = file.read(&mut buf)?;
         if n == 0 {
             break;
         }
@@ -112,7 +108,7 @@ fn stream_file(path: &str, mut on_chunk: impl FnMut(&[u8])) -> PyResult<()> {
 /// appended after the file contents (used for salted formats). BLAKE3
 /// uses memory-mapped, rayon-parallel hashing for large regular files,
 /// falling back cleanly to chunked streaming if mmap fails.
-pub fn hash_file_impl(algorithm: &str, path: &str, suffix: &[u8]) -> PyResult<Vec<u8>> {
+pub fn hash_file_impl(algorithm: &str, path: &str, suffix: &[u8]) -> CoreResult<Vec<u8>> {
     if algorithm == "blake3" && suffix.is_empty() {
         let mut hasher = blake3::Hasher::new();
         let use_mmap = std::fs::metadata(path)
@@ -135,19 +131,17 @@ pub fn hash_file_impl(algorithm: &str, path: &str, suffix: &[u8]) -> PyResult<Ve
 }
 
 /// Stream a file through BLAKE2b with arbitrary `key` and `digest_size`.
-pub fn hash_file_blake2b_impl(path: &str, key: &[u8], digest_size: usize) -> PyResult<Vec<u8>> {
+pub fn hash_file_blake2b_impl(path: &str, key: &[u8], digest_size: usize) -> CoreResult<Vec<u8>> {
     let mut stream = Blake2bStream::new(key, digest_size)?;
     stream_file(path, |chunk| stream.update(chunk))?;
     stream.finalize()
 }
 
-/// Parallel batch digest: crosses the FFI boundary once and releases the GIL
-/// (caller's responsibility via `py.detach` in `lib.rs`).
+/// Parallel batch digest (GIL release is handled by the PyO3 caller).
 pub fn hash_many_impl<T: AsRef<[u8]> + Sync>(
     algorithm: &str,
     items: &[T],
-) -> PyResult<Vec<Vec<u8>>> {
-    // Validate algorithm upfront even when `items` is empty.
+) -> CoreResult<Vec<Vec<u8>>> {
     let _ = digest_bytes_impl(algorithm, &[])?;
     items
         .par_iter()
@@ -160,7 +154,7 @@ pub fn hash_many_blake2b_impl<T: AsRef<[u8]> + Sync>(
     items: &[T],
     key: &[u8],
     digest_size: usize,
-) -> PyResult<Vec<Vec<u8>>> {
+) -> CoreResult<Vec<Vec<u8>>> {
     validate_blake2b_params(key, digest_size)?;
     items
         .par_iter()
@@ -174,14 +168,14 @@ pub fn hash_many_salted_impl<T: AsRef<[u8]> + Sync>(
     algorithm: &str,
     items: &[T],
     salt_len: usize,
-) -> PyResult<Vec<(String, Vec<u8>)>> {
+) -> CoreResult<Vec<(String, Vec<u8>)>> {
     let _ = DynHasher::new(algorithm)?;
     items
         .par_iter()
         .map(|item| {
             let mut raw_salt = vec![0u8; salt_len];
             getrandom::fill(&mut raw_salt)
-                .map_err(|e| PyValueError::new_err(format!("getrandom failed: {e}")))?;
+                .map_err(|e| CoreError::Crypto(format!("getrandom failed: {e}")))?;
             let salt_hex = hex_encode(&raw_salt);
             let mut hasher = DynHasher::new(algorithm)?;
             hasher.update(item.as_ref());
@@ -195,7 +189,7 @@ pub fn hash_many_salted_impl<T: AsRef<[u8]> + Sync>(
 pub fn verify_many_digest_impl<T: AsRef<[u8]> + Sync, U: AsRef<[u8]> + Sync>(
     algorithm: &str,
     pairs: &[(T, U)],
-) -> PyResult<Vec<bool>> {
+) -> CoreResult<Vec<bool>> {
     let _ = digest_bytes_impl(algorithm, &[])?;
     pairs
         .par_iter()
@@ -211,7 +205,7 @@ pub fn verify_many_blake2b_impl<T: AsRef<[u8]> + Sync, U: AsRef<[u8]> + Sync>(
     pairs: &[(T, U)],
     key: &[u8],
     digest_size: usize,
-) -> PyResult<Vec<bool>> {
+) -> CoreResult<Vec<bool>> {
     validate_blake2b_params(key, digest_size)?;
     pairs
         .par_iter()
@@ -230,7 +224,7 @@ pub fn verify_many_salted_impl<
 >(
     algorithm: &str,
     triples: &[(T, S, U)],
-) -> PyResult<Vec<bool>> {
+) -> CoreResult<Vec<bool>> {
     let _ = DynHasher::new(algorithm)?;
     triples
         .par_iter()
