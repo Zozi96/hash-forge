@@ -14,7 +14,13 @@ from hash_forge.config.settings import (
 )
 from hash_forge.core.protocols import PHasher
 from hash_forge.exceptions import InvalidHasherError
-from hash_forge.native import constant_time_eq, random_bytes, scrypt_derive
+from hash_forge.native import (
+    parse_builtin_hash,
+    random_bytes,
+    scrypt_hash,
+    scrypt_needs_rehash,
+    scrypt_verify,
+)
 
 
 class ScryptHasher(PHasher):
@@ -80,42 +86,39 @@ class ScryptHasher(PHasher):
         Returns:
             str: The hashed string in the format 'algorithm$work_factor$salt$block_size$parallelism$hashed_value'.
         """
-        salt = self.generate_salt()
-        hashed = scrypt_derive(
+        return scrypt_hash(
             _string.encode(),
-            salt.encode(),
             self.work_factor,
             self.block_size,
             self.parallelism,
             self.dklen,
+            self.salt_length,
         )
-        hashed_string = base64.b64encode(hashed).decode("ascii").strip()
-        return f"{self.algorithm}${self.work_factor}${salt}${self.block_size}${self.parallelism}${hashed_string}"
 
     def hash_bytes(self, data: bytes | memoryview) -> str:
         """Hash raw bytes with scrypt (no text encoding step)."""
-        salt = self.generate_salt()
-        hashed = scrypt_derive(
-            bytes(data), salt.encode(), self.work_factor, self.block_size, self.parallelism, self.dklen
+        return scrypt_hash(
+            bytes(data),
+            self.work_factor,
+            self.block_size,
+            self.parallelism,
+            self.dklen,
+            self.salt_length,
         )
-        hashed_string = base64.b64encode(hashed).decode("ascii").strip()
-        return f"{self.algorithm}${self.work_factor}${salt}${self.block_size}${self.parallelism}${hashed_string}"
 
     def verify_bytes(self, data: bytes | memoryview, _hashed_string: str) -> bool:
         """Verify raw bytes against a scrypt hash produced by this library."""
-        try:
-            parts = _hashed_string.split("$", 5)
-            if len(parts) != 6:
-                return False
-            _, n_str, salt, r_str, p_str, stored_hash = parts
-            n, r, p = int(n_str), int(r_str), int(p_str)
-            self._validate_stored_params(n, r, p)
-            stored_len = len(base64.b64decode(stored_hash)) if stored_hash else self.dklen
-            hashed = scrypt_derive(bytes(data), salt.encode(), n, r, p, stored_len)
-            computed = base64.b64encode(hashed).decode("ascii").strip()
-            return constant_time_eq(stored_hash.encode("utf-8"), computed.encode("ascii"))
-        except (ValueError, TypeError):
-            return False
+        return scrypt_verify(
+            bytes(data),
+            _hashed_string,
+            MIN_SCRYPT_N,
+            MIN_SCRYPT_R,
+            MIN_SCRYPT_P,
+            self.max_work_factor,
+            self.max_block_size,
+            self.max_parallelism,
+            self.dklen,
+        )
 
     def verify(self, _string: str, _hashed_string: str) -> bool:
         """
@@ -128,19 +131,17 @@ class ScryptHasher(PHasher):
         Returns:
             bool: True if the original string matches the hashed string, False otherwise.
         """
-        try:
-            parts = _hashed_string.split("$", 5)
-            if len(parts) != 6:
-                return False
-            _, n_str, salt, r_str, p_str, stored_hash = parts
-            n, r, p = int(n_str), int(r_str), int(p_str)
-            self._validate_stored_params(n, r, p)
-            stored_len = len(base64.b64decode(stored_hash)) if stored_hash else self.dklen
-            hashed = scrypt_derive(_string.encode(), salt.encode(), n, r, p, stored_len)
-            computed = base64.b64encode(hashed).decode("ascii").strip()
-            return constant_time_eq(stored_hash.encode("utf-8"), computed.encode("ascii"))
-        except (ValueError, TypeError):
-            return False
+        return scrypt_verify(
+            _string.encode(),
+            _hashed_string,
+            MIN_SCRYPT_N,
+            MIN_SCRYPT_R,
+            MIN_SCRYPT_P,
+            self.max_work_factor,
+            self.max_block_size,
+            self.max_parallelism,
+            self.dklen,
+        )
 
     def needs_rehash(self, _hashed_string: str) -> bool:
         """
@@ -154,28 +155,30 @@ class ScryptHasher(PHasher):
         Returns:
             bool: True if the hashed string needs to be rehashed, False otherwise.
         """
-        try:
-            _, n, _, r, p, _ = _hashed_string.split("$", 5)
-            n_int, r_int, p_int = int(n), int(r), int(p)
-            self._validate_stored_params(n_int, r_int, p_int)
-            return n_int != self.work_factor or r_int != self.block_size or p_int != self.parallelism
-        except (ValueError, TypeError):
-            return False
+        return scrypt_needs_rehash(
+            _hashed_string,
+            self.work_factor,
+            self.block_size,
+            self.parallelism,
+            MIN_SCRYPT_N,
+            MIN_SCRYPT_R,
+            MIN_SCRYPT_P,
+            self.max_work_factor,
+            self.max_block_size,
+            self.max_parallelism,
+        )
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse stored parameters for HashManager.inspect()."""
-        parts = hashed_string.split("$", 5)
-        if len(parts) != 6 or parts[0] != self.algorithm:
+        parsed = parse_builtin_hash(hashed_string)
+        if parsed is None or parsed.get("algorithm") != self.algorithm:
             return None
-        try:
-            return {
-                "algorithm": self.algorithm,
-                "work_factor": int(parts[1]),
-                "block_size": int(parts[3]),
-                "parallelism": int(parts[4]),
-            }
-        except ValueError:
-            return None
+        return {
+            "algorithm": self.algorithm,
+            "work_factor": parsed["work_factor"],
+            "block_size": parsed["block_size"],
+            "parallelism": parsed["parallelism"],
+        }
 
     def generate_salt(self) -> str:
         """

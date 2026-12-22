@@ -39,3 +39,47 @@ def bcrypt_sha256_hash(password: bytes, cost: int) -> str: ...
 def bcrypt_sha256_verify(password: bytes, hashed: str) -> bool: ...
 def scrypt_derive(password: bytes, salt: bytes, n: int, r: int, p: int, dklen: int) -> bytes: ...
 def pbkdf2_derive(password: bytes, salt: bytes, iterations: int, algorithm: str, dklen: int) -> bytes: ...
+def detect_interop_format(hashed: str) -> str | None: ...
+def canonical_interop_algorithm(fmt: str, hashed: str) -> str: ...
+def inspect_interop(hashed: str) -> dict[str, object] | None: ...
+def parse_interop_pbkdf2(hashed: str) -> tuple[str, int, bytes, bytes] | None: ...
+def verify_interop(
+    password: bytes,
+    hashed: str,
+    max_argon2_memory_cost: int = 1_048_576,
+    max_argon2_time_cost: int = 64,
+    max_argon2_parallelism: int = 16,
+) -> bool: ...
+def parse_builtin_hash(hashed: str) -> dict[str, object] | None: ...
+def scrypt_hash(
+    password: bytes,
+    work_factor: int,
+    block_size: int,
+    parallelism: int,
+    dklen: int,
+    salt_len: int,
+) -> str: ...
+def scrypt_verify(
+    password: bytes,
+    hashed: str,
+    min_n: int,
+    min_r: int,
+    min_p: int,
+    max_n: int,
+    max_r: int,
+    max_p: int,
+    default_dklen: int,
+) -> bool: ...
+def scrypt_needs_rehash(
+    hashed: str,
+    work_factor: int,
+    block_size: int,
+    parallelism: int,
+    min_n: int,
+    min_r: int,
+    min_p: int,
+    max_n: int,
+    max_r: int,
+    max_p: int,
+) -> bool: ...
+def estimate_hash_memory_mb(hashed: str) -> float | None: ...

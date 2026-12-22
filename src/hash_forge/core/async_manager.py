@@ -11,13 +11,12 @@ behaviour is exactly the v3.x one (default executor, unbounded).
 """
 
 import asyncio
-import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from hash_forge.config.logging import get_logger
-from hash_forge.interop import canonical_interop_algorithm, detect_format
+from hash_forge.native import estimate_hash_memory_mb
 
 if TYPE_CHECKING:
     from hash_forge.core.protocols import PHasher
@@ -37,35 +36,6 @@ def estimate_kdf_memory_mb(algorithm: str, params: dict[str, int]) -> float:
         p = params.get("parallelism", 1)
         return (128 * n * r * p) / (1024 * 1024)
     return 1.0
-
-
-def _params_from_hash(algorithm: str, hashed_string: str) -> dict[str, int]:
-    """Extract cost parameters from a stored hash string (native or PHC), when possible."""
-    params: dict[str, int] = {}
-    if algorithm == "argon2":
-        match = re.search(r"m=(\d+),t=(\d+),p=(\d+)", hashed_string)
-        if match:
-            params["memory_cost"] = int(match.group(1))
-            params["time_cost"] = int(match.group(2))
-            params["parallelism"] = int(match.group(3))
-    elif algorithm == "scrypt":
-        phc_match = re.match(r"^\$scrypt\$ln=(\d+),r=(\d+),p=(\d+)\$", hashed_string)
-        if phc_match:
-            ln = int(phc_match.group(1))
-            if ln <= 30:
-                params["work_factor"] = 2**ln
-                params["block_size"] = int(phc_match.group(2))
-                params["parallelism"] = int(phc_match.group(3))
-            return params
-        parts = hashed_string.split("$")
-        if len(parts) == 6:
-            try:
-                params["work_factor"] = int(parts[1])
-                params["block_size"] = int(parts[3])
-                params["parallelism"] = int(parts[4])
-            except ValueError:
-                return {}
-    return params
 
 
 def _params_from_hasher(hasher: "PHasher") -> dict[str, int]:
@@ -156,19 +126,9 @@ class AsyncHashMixin:
 
     def _estimate_mb(self, hashed_string: str | None = None) -> float:
         if hashed_string is not None:
-            split_pepper = getattr(self, "_split_pepper_suffix", None)
-            base_hash = split_pepper(hashed_string)[0] if callable(split_pepper) else hashed_string
-            foreign_fmt = detect_format(base_hash)
-            if foreign_fmt is not None:
-                algorithm = canonical_interop_algorithm(foreign_fmt, base_hash)
-                params = _params_from_hash(algorithm, base_hash)
-                return estimate_kdf_memory_mb(algorithm, params)
-            get_hasher = getattr(self, "_get_hasher_by_hash", None)
-            hasher = get_hasher(base_hash) if callable(get_hasher) else None
-            if hasher is not None:
-                algorithm = hasher.algorithm
-                params = {**_params_from_hasher(hasher), **_params_from_hash(algorithm, base_hash)}
-                return estimate_kdf_memory_mb(algorithm, params)
+            estimated = estimate_hash_memory_mb(hashed_string)
+            if estimated is not None:
+                return estimated
             return 1.0
         algorithm = self.preferred_hasher.algorithm
         params = _params_from_hasher(self.preferred_hasher)

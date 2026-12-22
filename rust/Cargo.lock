@@ -243,6 +243,7 @@ name = "hash-forge-native"
 version = "4.0.0"
 dependencies = [
  "argon2",
+ "base64ct",
  "bcrypt",
  "blake2",
  "blake3",

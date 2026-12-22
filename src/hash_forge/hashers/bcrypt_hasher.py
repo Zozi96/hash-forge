@@ -4,9 +4,15 @@ from collections.abc import Callable
 from typing import Any, ClassVar, cast
 
 from hash_forge.config.settings import DEFAULT_BCRYPT_ROUNDS, MIN_BCRYPT_ROUNDS
-from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
+from hash_forge.core.base_hasher import BaseHasher
 from hash_forge.exceptions import InvalidHasherError
-from hash_forge.native import bcrypt_hash, bcrypt_sha256_hash, bcrypt_sha256_verify, bcrypt_verify
+from hash_forge.native import (
+    bcrypt_hash,
+    bcrypt_sha256_hash,
+    bcrypt_sha256_verify,
+    bcrypt_verify,
+    parse_builtin_hash,
+)
 
 _DEFAULT_SHA256_DIGEST: Callable[[bytes], Any] = cast(Callable[[bytes], Any], hashlib.sha256)
 
@@ -62,20 +68,10 @@ class BCryptSha256Hasher(BaseHasher):
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse BCrypt hash format: algorithm$version$rounds$salt_hash."""
-        parsed = SimpleHashParser.parse_dollar_separated(hashed_string, 4)
-        if parsed:
-            parts = parsed['parts']
-            if len(parts) == 3:
-                # BCrypt format: version$rounds$salt_hash
-                # parts[0] = version (e.g., '2b')
-                # parts[1] = rounds (e.g., '12')
-                # parts[2] = salt_hash
-                return {
-                    'algorithm': parsed['algorithm'],
-                    'hashed_val': '$'.join(parts),
-                    'rounds': int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
-                }
-        return None
+        parsed = parse_builtin_hash(hashed_string)
+        if parsed is None or parsed.get("algorithm") != self.algorithm:
+            return None
+        return parsed
 
     def _do_verify(self, string: str, parsed: dict[str, Any]) -> bool:
         """Verify using BCrypt algorithm (native Rust core)."""

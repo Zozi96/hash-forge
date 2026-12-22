@@ -24,6 +24,7 @@ from hash_forge.native import (
     argon2_hash,
     argon2_needs_rehash,
     argon2_verify,
+    parse_builtin_hash,
 )
 
 # Historical argon2-cffi PasswordHasher defaults for a bare Argon2Hasher() call,
@@ -159,23 +160,7 @@ class Argon2Hasher(PHasher):
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse PHC parameters for HashManager.inspect()."""
         phc = self._to_phc(hashed_string)
-        parts = phc.split("$")
-        # ['', 'argon2id', 'v=19', 'm=..,t=..,p=..', '<salt>', '<hash>']
-        if len(parts) != 6 or parts[1] not in {"argon2id", "argon2i", "argon2d"}:
-            return None
-        params: dict[str, Any] = {"algorithm": self.algorithm}
-        try:
-            for item in parts[3].split(","):
-                key, _, value = item.partition("=")
-                if key == "m":
-                    params["memory_cost"] = int(value)
-                elif key == "t":
-                    params["time_cost"] = int(value)
-                elif key == "p":
-                    params["parallelism"] = int(value)
-        except ValueError:
-            return None
-        return params
+        return parse_builtin_hash(self.algorithm + phc)
 
     def needs_rehash(self, _hashed_string: str, /) -> bool:
         """True when the stored PHC parameters differ from this hasher's."""
