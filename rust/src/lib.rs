@@ -249,6 +249,33 @@ fn bcrypt_verify(py: Python<'_>, password: &[u8], hash: &str) -> PyResult<bool> 
     py.detach(move || kdf::bcrypt_verify_impl(&password, &hash))
 }
 
+/// HMAC-SHA256 returning lowercase hexadecimal digest string.
+/// Releases the GIL for large payloads (>= 16 KiB).
+#[pyfunction]
+fn hmac_sha256_hex(py: Python<'_>, key: PyBackedBytes, data: PyBackedBytes) -> PyResult<String> {
+    if data.len() >= DETACH_THRESHOLD_BYTES {
+        let key_buf = Zeroizing::new(key.to_vec());
+        py.detach(move || digests::hmac_sha256_hex_impl(&key_buf, &data))
+    } else {
+        digests::hmac_sha256_hex_impl(&key, &data)
+    }
+}
+
+/// bcrypt_sha256 hash; SHA-256 ASCII-hex pre-hash + bcrypt in one GIL-free call.
+#[pyfunction]
+fn bcrypt_sha256_hash(py: Python<'_>, password: &[u8], cost: u32) -> PyResult<String> {
+    let password = Zeroizing::new(password.to_vec());
+    py.detach(move || kdf::bcrypt_sha256_hash_impl(&password, cost))
+}
+
+/// bcrypt_sha256 verify; SHA-256 ASCII-hex pre-hash + bcrypt in one GIL-free call.
+#[pyfunction]
+fn bcrypt_sha256_verify(py: Python<'_>, password: &[u8], hash: &str) -> PyResult<bool> {
+    let password = Zeroizing::new(password.to_vec());
+    let hash = hash.to_string();
+    py.detach(move || kdf::bcrypt_sha256_verify_impl(&password, &hash))
+}
+
 /// scrypt key derivation. Releases the GIL.
 #[pyfunction]
 fn scrypt_derive<'py>(
@@ -266,7 +293,7 @@ fn scrypt_derive<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
-/// PBKDF2-HMAC key derivation (`sha256`/`sha1`). Releases the GIL.
+/// PBKDF2-HMAC key derivation (`sha256`/`sha1`/`sha512`). Releases the GIL.
 #[pyfunction]
 fn pbkdf2_derive<'py>(
     py: Python<'py>,
@@ -290,6 +317,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(constant_time_eq, m)?)?;
     m.add_function(wrap_pyfunction!(digest_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(blake2b_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(hmac_sha256_hex, m)?)?;
     m.add_function(wrap_pyfunction!(random_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(hash_file, m)?)?;
     m.add_function(wrap_pyfunction!(hash_file_blake2b, m)?)?;
@@ -304,6 +332,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(argon2_needs_rehash, m)?)?;
     m.add_function(wrap_pyfunction!(bcrypt_hash, m)?)?;
     m.add_function(wrap_pyfunction!(bcrypt_verify, m)?)?;
+    m.add_function(wrap_pyfunction!(bcrypt_sha256_hash, m)?)?;
+    m.add_function(wrap_pyfunction!(bcrypt_sha256_verify, m)?)?;
     m.add_function(wrap_pyfunction!(scrypt_derive, m)?)?;
     m.add_function(wrap_pyfunction!(pbkdf2_derive, m)?)?;
     Ok(())

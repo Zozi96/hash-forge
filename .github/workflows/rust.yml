@@ -24,3 +24,7 @@ jobs:
         run: |
           cargo install cargo-audit --locked
           cargo audit --file rust/Cargo.lock
+      - name: cargo deny
+        run: |
+          cargo install cargo-deny --locked
+          cargo deny --manifest-path rust/Cargo.toml --config rust/deny.toml check advisories licenses bans sources

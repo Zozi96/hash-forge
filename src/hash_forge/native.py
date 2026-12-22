@@ -54,6 +54,14 @@ def blake2b_digest(
     return _native.blake2b_digest(_as_bytes_like(data), _as_bytes_like(key), digest_size)
 
 
+def hmac_sha256_hex(
+    key: bytes | bytearray | memoryview,
+    data: bytes | bytearray | memoryview,
+) -> str:
+    """Return lowercase hex HMAC-SHA256 digest via Rust ``hmac`` + ``sha2``."""
+    return _native.hmac_sha256_hex(_as_bytes_like(key), _as_bytes_like(data))
+
+
 def random_bytes(n: int) -> bytes:
     """Return ``n`` CSPRNG bytes via Rust ``getrandom``."""
     return _native.random_bytes(n)
@@ -145,13 +153,23 @@ def bcrypt_verify(password: bytes, hashed: str) -> bool:
     return _native.bcrypt_verify(password, hashed)
 
 
+def bcrypt_sha256_hash(password: bytes, cost: int) -> str:
+    """bcrypt_sha256 hash; SHA-256 ASCII-hex pre-hash + bcrypt in Rust."""
+    return _native.bcrypt_sha256_hash(password, cost)
+
+
+def bcrypt_sha256_verify(password: bytes, hashed: str) -> bool:
+    """Verify a password against a bcrypt_sha256 hash string in Rust."""
+    return _native.bcrypt_sha256_verify(password, hashed)
+
+
 def scrypt_derive(password: bytes, salt: bytes, n: int, r: int, p: int, dklen: int) -> bytes:
     """Derive a key with scrypt."""
     return _native.scrypt_derive(password, salt, n, r, p, dklen)
 
 
 def pbkdf2_derive(password: bytes, salt: bytes, iterations: int, algorithm: str, dklen: int) -> bytes:
-    """Derive a key with PBKDF2-HMAC (``algorithm`` is ``sha256``/``sha1``)."""
+    """Derive a key with PBKDF2-HMAC (``algorithm`` is ``sha256``/``sha1``/``sha512``)."""
     return _native.pbkdf2_derive(password, salt, iterations, algorithm, dklen)
 
 

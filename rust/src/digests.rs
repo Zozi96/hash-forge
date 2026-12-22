@@ -101,10 +101,33 @@ pub fn blake2b_digest_impl(data: &[u8], key: &[u8], digest_size: usize) -> PyRes
     stream.finalize()
 }
 
+/// Lowercase hexadecimal encoding shared across Rust modules.
+pub fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// HMAC-SHA256 returning lowercase hexadecimal digest string.
+pub fn hmac_sha256_hex_impl(key: &[u8], data: &[u8]) -> PyResult<String> {
+    use hmac::{Hmac, Mac};
+    type HmacSha256 = Hmac<sha2::Sha256>;
+    let mut mac = HmacSha256::new_from_slice(key)
+        .map_err(|e| PyValueError::new_err(format!("invalid HMAC key: {e}")))?;
+    Mac::update(&mut mac, data);
+    let tag_bytes: [u8; 32] = mac.finalize().into_bytes().into();
+    let tag = Zeroizing::new(tag_bytes);
+    Ok(hex_encode(&*tag))
+}
+
 /// CSPRNG bytes via the OS (`getrandom`).
 pub fn random_bytes_impl(n: usize) -> PyResult<Vec<u8>> {
     let mut buf = vec![0u8; n];
-    getrandom::getrandom(&mut buf)
+    getrandom::fill(&mut buf)
         .map_err(|e| PyValueError::new_err(format!("getrandom failed: {e}")))?;
     Ok(buf)
 }
@@ -163,6 +186,14 @@ mod tests {
         assert_eq!(
             hex(&blake2b_digest_impl(&[b'x'; 500], b"secret-key", 32).unwrap()),
             "616370f7cdaca37107dfbc1a764409399e89db223d7bedf14ea2975f0fb036e3"
+        );
+    }
+
+    #[test]
+    fn hmac_sha256_rfc4231_case2() {
+        assert_eq!(
+            hmac_sha256_hex_impl(b"Jefe", b"what do ya want for nothing?").unwrap(),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
     }
 }
