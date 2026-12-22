@@ -71,3 +71,11 @@ if ok and new_hash is not None:
 | Migrate a Passlib / Django user base | [Migrating from Passlib](migration-passlib.md) |
 | Look up a class or method | [API reference](api.md) |
 | Upgrade from v3.x | [Migration v3 → v4](migration-v3-to-v4.md) |
+| See what changed in each release | [Changelog](changelog.md) |
+
+<div class="forge-changelog-card" markdown>
+
+**📋 [Changelog](changelog.md)** — every release, documented: what was
+added, changed or fixed in v4.0.0, v3.2.1 and all earlier versions.
+
+</div>
