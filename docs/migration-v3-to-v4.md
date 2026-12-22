@@ -48,4 +48,9 @@ and vice versa (covered by bidirectional test vectors in
   wheels are the normal install path.
 - The deprecated Whirlpool hasher remains SHA-512-backed exactly as in
   v3.x (same format, same deprecation warning and opt-in flags).
+- `BCryptHasher` rejects passwords longer than 72 bytes (matching `bcrypt==5.0.0`
+  parity instead of silently truncating); use `BCryptSha256Hasher` for
+  arbitrary-length passwords.
+- `Argon2Hasher` and interop verifiers enforce DoS cost bounds on stored hashes
+  (`max_memory_cost`, `max_time_cost`, `max_parallelism`, PBKDF2 iteration cap).
 - Spanish README translation (PR #36) is unaffected by this guide.

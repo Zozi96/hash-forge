@@ -9,6 +9,11 @@ mod kdf;
 mod streaming;
 
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedBytes;
+use pyo3::types::PyBytes;
+use zeroize::Zeroizing;
+
+const DETACH_THRESHOLD_BYTES: usize = 16 * 1024;
 
 /// Return the native core version string.
 #[pyfunction]
@@ -24,59 +29,152 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Raw digest bytes for `algorithm` over `data`.
+/// Releases the GIL for large buffers (>= 16 KiB).
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn digest_bytes(algorithm: &str, data: &[u8]) -> PyResult<Vec<u8>> {
-    digests::digest_bytes_impl(algorithm, data)
+fn digest_bytes<'py>(
+    py: Python<'py>,
+    algorithm: &str,
+    data: PyBackedBytes,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let out = if data.len() >= DETACH_THRESHOLD_BYTES {
+        let alg = algorithm.to_string();
+        py.detach(move || digests::digest_bytes_impl(&alg, &data))?
+    } else {
+        digests::digest_bytes_impl(algorithm, &data)?
+    };
+    Ok(PyBytes::new(py, &out))
 }
 
 /// BLAKE2b digest bytes with configurable key and digest size.
+/// Releases the GIL for large buffers (>= 16 KiB).
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn blake2b_digest(data: &[u8], key: &[u8], digest_size: usize) -> PyResult<Vec<u8>> {
-    digests::blake2b_digest_impl(data, key, digest_size)
+fn blake2b_digest<'py>(
+    py: Python<'py>,
+    data: PyBackedBytes,
+    key: PyBackedBytes,
+    digest_size: usize,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let out = if data.len() >= DETACH_THRESHOLD_BYTES {
+        py.detach(move || digests::blake2b_digest_impl(&data, &key, digest_size))?
+    } else {
+        digests::blake2b_digest_impl(&data, &key, digest_size)?
+    };
+    Ok(PyBytes::new(py, &out))
 }
 
 /// CSPRNG bytes from the OS.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn random_bytes(n: usize) -> PyResult<Vec<u8>> {
-    digests::random_bytes_impl(n)
+fn random_bytes<'py>(py: Python<'py>, n: usize) -> PyResult<Bound<'py, PyBytes>> {
+    let out = digests::random_bytes_impl(n)?;
+    Ok(PyBytes::new(py, &out))
 }
 
-/// Hash a file from disk with bounded memory (chunked / mmap).
+/// Hash a file from disk with bounded memory (chunked / mmap). Always releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn hash_file(algorithm: &str, path: &str, suffix: &[u8]) -> PyResult<Vec<u8>> {
-    streaming::hash_file_impl(algorithm, path, suffix)
-}
-
-/// Parallel batch digest; releases the GIL for the whole batch.
-#[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn hash_many_digest(
-    py: Python<'_>,
+fn hash_file<'py>(
+    py: Python<'py>,
     algorithm: &str,
-    items: Vec<Vec<u8>>,
-) -> PyResult<Vec<Vec<u8>>> {
-    py.detach(|| streaming::hash_many_impl(algorithm, &items))
+    path: &str,
+    suffix: &[u8],
+) -> PyResult<Bound<'py, PyBytes>> {
+    let alg = algorithm.to_string();
+    let path = path.to_string();
+    let suffix = suffix.to_vec();
+    let out = py.detach(move || streaming::hash_file_impl(&alg, &path, &suffix))?;
+    Ok(PyBytes::new(py, &out))
 }
 
-/// Parallel batch BLAKE2b digest; releases the GIL for the whole batch.
+/// Stream a file through BLAKE2b with arbitrary key and digest size. Always releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn hash_many_blake2b(
-    py: Python<'_>,
-    items: Vec<Vec<u8>>,
+fn hash_file_blake2b<'py>(
+    py: Python<'py>,
+    path: &str,
     key: &[u8],
     digest_size: usize,
-) -> PyResult<Vec<Vec<u8>>> {
-    py.detach(|| streaming::hash_many_blake2b_impl(&items, key, digest_size))
+) -> PyResult<Bound<'py, PyBytes>> {
+    let path = path.to_string();
+    let key = Zeroizing::new(key.to_vec());
+    let out = py.detach(move || streaming::hash_file_blake2b_impl(&path, &key, digest_size))?;
+    Ok(PyBytes::new(py, &out))
+}
+
+/// Parallel batch digest; zero-copy input via `PyBackedBytes`, releases the GIL once.
+#[pyfunction]
+fn hash_many_digest<'py>(
+    py: Python<'py>,
+    algorithm: &str,
+    items: Vec<PyBackedBytes>,
+) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+    let alg = algorithm.to_string();
+    let raw = py.detach(move || streaming::hash_many_impl(&alg, &items))?;
+    Ok(raw.into_iter().map(|b| PyBytes::new(py, &b)).collect())
+}
+
+/// Parallel batch BLAKE2b digest; releases the GIL once.
+#[pyfunction]
+fn hash_many_blake2b<'py>(
+    py: Python<'py>,
+    items: Vec<PyBackedBytes>,
+    key: &[u8],
+    digest_size: usize,
+) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+    let key = Zeroizing::new(key.to_vec());
+    let raw = py.detach(move || streaming::hash_many_blake2b_impl(&items, &key, digest_size))?;
+    Ok(raw.into_iter().map(|b| PyBytes::new(py, &b)).collect())
+}
+
+/// Parallel batch salted digest (e.g. `sha3_256` / `sha3_512`); releases the GIL once.
+#[pyfunction]
+fn hash_many_salted_digest<'py>(
+    py: Python<'py>,
+    algorithm: &str,
+    items: Vec<PyBackedBytes>,
+    salt_len: usize,
+) -> PyResult<Vec<(String, Bound<'py, PyBytes>)>> {
+    let alg = algorithm.to_string();
+    let raw = py.detach(move || streaming::hash_many_salted_impl(&alg, &items, salt_len))?;
+    Ok(raw
+        .into_iter()
+        .map(|(salt, digest)| (salt, PyBytes::new(py, &digest)))
+        .collect())
+}
+
+/// Parallel batch digest verification; releases the GIL once.
+#[pyfunction]
+fn verify_many_digest(
+    py: Python<'_>,
+    algorithm: &str,
+    pairs: Vec<(PyBackedBytes, PyBackedBytes)>,
+) -> PyResult<Vec<bool>> {
+    let alg = algorithm.to_string();
+    py.detach(move || streaming::verify_many_digest_impl(&alg, &pairs))
+}
+
+/// Parallel batch BLAKE2b verification; releases the GIL once.
+#[pyfunction]
+fn verify_many_blake2b(
+    py: Python<'_>,
+    pairs: Vec<(PyBackedBytes, PyBackedBytes)>,
+    key: &[u8],
+    digest_size: usize,
+) -> PyResult<Vec<bool>> {
+    let key = Zeroizing::new(key.to_vec());
+    py.detach(move || streaming::verify_many_blake2b_impl(&pairs, &key, digest_size))
+}
+
+/// Parallel batch salted digest verification; releases the GIL once.
+#[pyfunction]
+fn verify_many_salted_digest(
+    py: Python<'_>,
+    algorithm: &str,
+    triples: Vec<(PyBackedBytes, PyBackedBytes, PyBackedBytes)>,
+) -> PyResult<Vec<bool>> {
+    let alg = algorithm.to_string();
+    py.detach(move || streaming::verify_many_salted_impl(&alg, &triples))
 }
 
 /// Argon2id hash; returns the PHC string. Releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
 #[allow(clippy::too_many_arguments)]
 fn argon2_hash(
     py: Python<'_>,
@@ -87,7 +185,7 @@ fn argon2_hash(
     hash_len: usize,
     salt_len: usize,
 ) -> PyResult<String> {
-    let password = password.to_vec();
+    let password = Zeroizing::new(password.to_vec());
     py.detach(move || {
         kdf::argon2_hash_impl(
             &password,
@@ -100,18 +198,32 @@ fn argon2_hash(
     })
 }
 
-/// Argon2id verify against a PHC string. Releases the GIL.
+/// Argon2id verify against a PHC string with DoS cost caps. Releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn argon2_verify(py: Python<'_>, password: &[u8], phc: &str) -> PyResult<bool> {
-    let password = password.to_vec();
+#[pyo3(signature = (password, phc, max_memory_cost=1048576, max_time_cost=64, max_parallelism=16))]
+fn argon2_verify(
+    py: Python<'_>,
+    password: &[u8],
+    phc: &str,
+    max_memory_cost: u32,
+    max_time_cost: u32,
+    max_parallelism: u32,
+) -> PyResult<bool> {
+    let password = Zeroizing::new(password.to_vec());
     let phc = phc.to_string();
-    py.detach(move || kdf::argon2_verify_impl(&password, &phc))
+    py.detach(move || {
+        kdf::argon2_verify_impl(
+            &password,
+            &phc,
+            max_memory_cost,
+            max_time_cost,
+            max_parallelism,
+        )
+    })
 }
 
-/// Argon2id parameter comparison for rehash decisions.
+/// Argon2id parameter/version comparison for rehash decisions.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
 fn argon2_needs_rehash(
     phc: &str,
     time_cost: u32,
@@ -124,53 +236,52 @@ fn argon2_needs_rehash(
 
 /// bcrypt hash; returns the `$2b$...` string. Releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
 fn bcrypt_hash(py: Python<'_>, password: &[u8], cost: u32) -> PyResult<String> {
-    let password = password.to_vec();
+    let password = Zeroizing::new(password.to_vec());
     py.detach(move || kdf::bcrypt_hash_impl(&password, cost))
 }
 
 /// bcrypt verify. Releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
 fn bcrypt_verify(py: Python<'_>, password: &[u8], hash: &str) -> PyResult<bool> {
-    let password = password.to_vec();
+    let password = Zeroizing::new(password.to_vec());
     let hash = hash.to_string();
     py.detach(move || kdf::bcrypt_verify_impl(&password, &hash))
 }
 
 /// scrypt key derivation. Releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn scrypt_derive(
-    py: Python<'_>,
+fn scrypt_derive<'py>(
+    py: Python<'py>,
     password: &[u8],
     salt: &[u8],
     n: u64,
     r: u32,
     p: u32,
     dklen: usize,
-) -> PyResult<Vec<u8>> {
-    let password = password.to_vec();
+) -> PyResult<Bound<'py, PyBytes>> {
+    let password = Zeroizing::new(password.to_vec());
     let salt = salt.to_vec();
-    py.detach(move || kdf::scrypt_derive_impl(&password, &salt, n, r, p, dklen))
+    let out = py.detach(move || kdf::scrypt_derive_impl(&password, &salt, n, r, p, dklen))?;
+    Ok(PyBytes::new(py, &out))
 }
 
 /// PBKDF2-HMAC key derivation (`sha256`/`sha1`). Releases the GIL.
 #[pyfunction]
-#[allow(clippy::useless_conversion)]
-fn pbkdf2_derive(
-    py: Python<'_>,
+fn pbkdf2_derive<'py>(
+    py: Python<'py>,
     password: &[u8],
     salt: &[u8],
     iterations: u32,
     algorithm: &str,
     dklen: usize,
-) -> PyResult<Vec<u8>> {
-    let password = password.to_vec();
+) -> PyResult<Bound<'py, PyBytes>> {
+    let password = Zeroizing::new(password.to_vec());
     let salt = salt.to_vec();
     let algorithm = algorithm.to_string();
-    py.detach(move || kdf::pbkdf2_derive_impl(&password, &salt, iterations, &algorithm, dklen))
+    let out = py
+        .detach(move || kdf::pbkdf2_derive_impl(&password, &salt, iterations, &algorithm, dklen))?;
+    Ok(PyBytes::new(py, &out))
 }
 
 #[pymodule]
@@ -181,8 +292,13 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(blake2b_digest, m)?)?;
     m.add_function(wrap_pyfunction!(random_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(hash_file, m)?)?;
+    m.add_function(wrap_pyfunction!(hash_file_blake2b, m)?)?;
     m.add_function(wrap_pyfunction!(hash_many_digest, m)?)?;
     m.add_function(wrap_pyfunction!(hash_many_blake2b, m)?)?;
+    m.add_function(wrap_pyfunction!(hash_many_salted_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_many_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_many_blake2b, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_many_salted_digest, m)?)?;
     m.add_function(wrap_pyfunction!(argon2_hash, m)?)?;
     m.add_function(wrap_pyfunction!(argon2_verify, m)?)?;
     m.add_function(wrap_pyfunction!(argon2_needs_rehash, m)?)?;

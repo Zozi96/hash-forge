@@ -13,6 +13,8 @@ from hash_forge.native import constant_time_eq, pbkdf2_derive, pbkdf2_derive_has
 class PBKDF2Sha256Hasher(BaseHasher):
     algorithm: ClassVar[str] = 'pbkdf2_sha256'
     digest: ClassVar[Callable[..., Any]] = hashlib.sha256
+    _digest_name: ClassVar[str] = 'sha256'
+    _dklen: ClassVar[int] = 32
 
     def __init__(
         self,
@@ -36,11 +38,9 @@ class PBKDF2Sha256Hasher(BaseHasher):
         ``backend='hashlib'`` is the FIPS path: it always uses OS
         OpenSSL through ``hashlib.pbkdf2_hmac`` and never the Rust core.
         """
-        name = self.digest().name.replace('sha', 'sha')
-        dklen = self.digest().digest_size
         if self.backend == "hashlib":
-            return pbkdf2_derive_hashlib(password, salt, iterations, name, dklen)
-        return pbkdf2_derive(password, salt, iterations, name, dklen)
+            return pbkdf2_derive_hashlib(password, salt, iterations, self._digest_name, self._dklen)
+        return pbkdf2_derive(password, salt, iterations, self._digest_name, self._dklen)
 
     def _do_hash(self, string: str) -> str:
         """Hash using PBKDF2 algorithm."""
@@ -92,3 +92,5 @@ class PBKDF2Sha256Hasher(BaseHasher):
 class PBKDF2Sha1Hasher(PBKDF2Sha256Hasher):
     algorithm = "pbkdf2_sha1"
     digest = hashlib.sha1
+    _digest_name = "sha1"
+    _dklen = 20

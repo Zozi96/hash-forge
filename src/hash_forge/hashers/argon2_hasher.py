@@ -17,10 +17,18 @@ from hash_forge.config.settings import (
 )
 from hash_forge.core.protocols import PHasher
 from hash_forge.exceptions import InvalidHasherError
-from hash_forge.native import argon2_hash, argon2_needs_rehash, argon2_verify
+from hash_forge.native import (
+    DEFAULT_ARGON2_MAX_MEMORY_COST,
+    DEFAULT_ARGON2_MAX_PARALLELISM,
+    DEFAULT_ARGON2_MAX_TIME_COST,
+    argon2_hash,
+    argon2_needs_rehash,
+    argon2_verify,
+)
 
-# argon2-cffi's PasswordHasher defaults, kept so a bare Argon2Hasher()
-# behaves exactly as it did in v3.x.
+# Historical argon2-cffi PasswordHasher defaults for a bare Argon2Hasher() call,
+# kept for v3.x wire compatibility (note: PasswordHashPolicy.recommended() uses
+# settings.DEFAULT_ARGON2_PARALLELISM = 1 explicitly).
 _DEFAULT_PARALLELISM = 4
 _DEFAULT_SALT_LEN = 16
 
@@ -36,6 +44,9 @@ class Argon2Hasher(PHasher):
         memory_cost: int | None = None,
         parallelism: int | None = None,
         hash_len: int | None = None,
+        max_memory_cost: int = DEFAULT_ARGON2_MAX_MEMORY_COST,
+        max_time_cost: int = DEFAULT_ARGON2_MAX_TIME_COST,
+        max_parallelism: int = DEFAULT_ARGON2_MAX_PARALLELISM,
     ) -> None:
         if time_cost is not None and time_cost < MIN_ARGON2_TIME_COST:
             raise InvalidHasherError(f"Argon2 time_cost must be at least {MIN_ARGON2_TIME_COST}")
@@ -47,13 +58,34 @@ class Argon2Hasher(PHasher):
             raise InvalidHasherError("Argon2 hash_len must be positive")
         if salt_len is not None and salt_len < 1:
             raise InvalidHasherError("Argon2 salt_len must be positive")
+        effective_memory = memory_cost if memory_cost is not None else DEFAULT_ARGON2_MEMORY_COST
+        effective_time = time_cost if time_cost is not None else DEFAULT_ARGON2_TIME_COST
+        effective_parallelism = parallelism if parallelism is not None else _DEFAULT_PARALLELISM
+        if (
+            max_memory_cost < effective_memory
+            or max_time_cost < effective_time
+            or max_parallelism < effective_parallelism
+        ):
+            raise InvalidHasherError("Argon2 verification caps must be at least configured hash parameters")
         self.time_cost = time_cost
         self.memory_cost = memory_cost
         self.parallelism = parallelism
         self.hash_len = hash_len
         self.salt_len = salt_len
+        self.max_memory_cost = max_memory_cost
+        self.max_time_cost = max_time_cost
+        self.max_parallelism = max_parallelism
 
-    __slots__ = ("time_cost", "memory_cost", "parallelism", "hash_len", "salt_len")
+    __slots__ = (
+        "time_cost",
+        "memory_cost",
+        "parallelism",
+        "hash_len",
+        "salt_len",
+        "max_memory_cost",
+        "max_time_cost",
+        "max_parallelism",
+    )
 
     @property
     def _time_cost(self) -> int:
@@ -106,11 +138,23 @@ class Argon2Hasher(PHasher):
 
     def verify(self, _string: str, _hashed_string: str, /) -> bool:
         """Verify a string against an ``argon2<PHC>`` (or bare PHC) hash."""
-        return argon2_verify(_string.encode(), self._to_phc(_hashed_string))
+        return argon2_verify(
+            _string.encode(),
+            self._to_phc(_hashed_string),
+            self.max_memory_cost,
+            self.max_time_cost,
+            self.max_parallelism,
+        )
 
     def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
         """Verify raw bytes against an ``argon2<PHC>`` hash."""
-        return argon2_verify(bytes(data), self._to_phc(_hashed_string))
+        return argon2_verify(
+            bytes(data),
+            self._to_phc(_hashed_string),
+            self.max_memory_cost,
+            self.max_time_cost,
+            self.max_parallelism,
+        )
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse PHC parameters for HashManager.inspect()."""
@@ -120,14 +164,17 @@ class Argon2Hasher(PHasher):
         if len(parts) != 6 or parts[1] not in {"argon2id", "argon2i", "argon2d"}:
             return None
         params: dict[str, Any] = {"algorithm": self.algorithm}
-        for item in parts[3].split(","):
-            key, _, value = item.partition("=")
-            if key == "m":
-                params["memory_cost"] = int(value)
-            elif key == "t":
-                params["time_cost"] = int(value)
-            elif key == "p":
-                params["parallelism"] = int(value)
+        try:
+            for item in parts[3].split(","):
+                key, _, value = item.partition("=")
+                if key == "m":
+                    params["memory_cost"] = int(value)
+                elif key == "t":
+                    params["time_cost"] = int(value)
+                elif key == "p":
+                    params["parallelism"] = int(value)
+        except ValueError:
+            return None
         return params
 
     def needs_rehash(self, _hashed_string: str, /) -> bool:

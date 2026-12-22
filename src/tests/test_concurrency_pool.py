@@ -108,3 +108,67 @@ async def test_verify_many_async_respects_cap() -> None:
     results = await manager.verify_many_async([("pw", hashed)] * 6)
     assert results == [True] * 6
     assert 1 < hasher.peak <= 3
+
+
+@pytest.mark.asyncio
+async def test_memory_budget_only_without_max_concurrency() -> None:
+    class _TrackingArgon2(Argon2Hasher):
+        def __init__(self) -> None:
+            super().__init__(time_cost=2, memory_cost=65536, parallelism=1)
+            self.active = 0
+            self.peak = 0
+            self._lock = threading.Lock()
+
+        def hash(self, _string: str, /) -> str:
+            with self._lock:
+                self.active += 1
+                self.peak = max(self.peak, self.active)
+            try:
+                time.sleep(0.05)
+                return super().hash(_string)
+            finally:
+                with self._lock:
+                    self.active -= 1
+
+    hasher = _TrackingArgon2()
+    # max_concurrency=None with 100 MiB budget must serialize 64 MiB Argon2 ops
+    # and never reset _pool_memory_used_mb or deadlock waiting on old Conditions.
+    manager = HashManager(hasher, max_concurrency=None, max_memory_mb=100)
+    results = await asyncio.wait_for(manager.hash_many_async(["pw-1", "pw-2", "pw-3"]), timeout=10.0)
+    assert len(results) == 3
+    assert hasher.peak == 1
+    assert manager._pool_memory_used_mb == pytest.approx(0.0)
+
+
+def test_estimate_mb_uses_stored_hash_algorithm() -> None:
+    argon2_hasher = Argon2Hasher(time_cost=2, memory_cost=65536, parallelism=1)
+    argon2_hash = argon2_hasher.hash("pw")
+    phc_argon2 = argon2_hash.removeprefix("argon2")
+    manager = HashManager(PBKDF2Sha256Hasher(), argon2_hasher, max_memory_mb=100)
+    assert manager._estimate_mb(argon2_hash) == pytest.approx(64.0)
+    assert manager._estimate_mb(phc_argon2) == pytest.approx(64.0)
+    assert manager._estimate_mb(f"{argon2_hash}$pepper:1") == pytest.approx(64.0)
+    assert manager._estimate_mb(None) == pytest.approx(1.0)
+
+
+@pytest.mark.asyncio
+async def test_needs_rehash_async_bypasses_kdf_memory_pool() -> None:
+    hasher = _CountingHasher(delay=0.3)
+    stored = hasher.hash("pw")
+    manager = HashManager(hasher, max_concurrency=1, acquire_timeout=0.05)
+    task = asyncio.create_task(manager.hash_async("busy"))
+    await asyncio.sleep(0.05)
+    # Even while the single KDF slot is occupied, parse-only needs_rehash_async succeeds immediately.
+    assert await asyncio.wait_for(manager.needs_rehash_async(stored), timeout=0.1) is False
+    await task
+    manager.close()
+
+
+@pytest.mark.asyncio
+async def test_manager_close_and_context_manager() -> None:
+    with HashManager(PBKDF2Sha256Hasher(), max_concurrency=2) as manager:
+        hashed = await manager.hash_async("secret")
+        assert manager._pool_executor is not None
+        assert await manager.verify_async("secret", hashed) is True
+    assert manager._pool_executor is None
+

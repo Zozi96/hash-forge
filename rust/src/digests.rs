@@ -7,6 +7,7 @@ use digest::typenum::U64;
 use digest::{Digest, Update, VariableOutput};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use zeroize::Zeroizing;
 
 /// Raw digest bytes for a named algorithm.
 pub fn digest_bytes_impl(algorithm: &str, data: &[u8]) -> PyResult<Vec<u8>> {
@@ -28,9 +29,8 @@ pub fn digest_bytes_impl(algorithm: &str, data: &[u8]) -> PyResult<Vec<u8>> {
     Ok(out)
 }
 
-/// BLAKE2b with configurable key and digest size (RFC 7693), matching
-/// `hashlib.blake2b(digest_size=..., key=...)` byte for byte.
-pub fn blake2b_digest_impl(data: &[u8], key: &[u8], digest_size: usize) -> PyResult<Vec<u8>> {
+/// Validate BLAKE2b runtime parameters.
+pub fn validate_blake2b_params(key: &[u8], digest_size: usize) -> PyResult<()> {
     if !(1..=64).contains(&digest_size) {
         return Err(PyValueError::new_err("blake2b digest_size must be 1..=64"));
     }
@@ -39,30 +39,66 @@ pub fn blake2b_digest_impl(data: &[u8], key: &[u8], digest_size: usize) -> PyRes
             "blake2b key must be at most 64 bytes",
         ));
     }
-    if key.is_empty() {
-        let mut hasher = blake2::Blake2bVar::new(digest_size)
-            .map_err(|_| PyValueError::new_err("invalid blake2b digest_size"))?;
-        hasher.update(data);
-        let mut out = vec![0u8; digest_size];
-        hasher
-            .finalize_variable(&mut out)
-            .map_err(|_| PyValueError::new_err("blake2b finalize failed"))?;
-        return Ok(out);
+    Ok(())
+}
+
+/// Streaming BLAKE2b state supporting both unkeyed and keyed variable-output modes.
+pub enum Blake2bStream {
+    Unkeyed(blake2::Blake2bVar, usize),
+    Keyed(Box<Blake2bVarCore>, Box<Buffer<Blake2bVarCore>>, usize),
+}
+
+impl Blake2bStream {
+    pub fn new(key: &[u8], digest_size: usize) -> PyResult<Self> {
+        validate_blake2b_params(key, digest_size)?;
+        if key.is_empty() {
+            let hasher = blake2::Blake2bVar::new(digest_size)
+                .map_err(|_| PyValueError::new_err("invalid blake2b digest_size"))?;
+            return Ok(Self::Unkeyed(hasher, digest_size));
+        }
+        // Keyed mode: parameter block carries key length and the zero-padded
+        // 128-byte key block is fed before message bytes (RFC 7693).
+        let mut core = Blake2bVarCore::new_with_params(&[], &[], key.len(), digest_size);
+        let mut buffer: Buffer<Blake2bVarCore> = Default::default();
+        let mut padded_key = Zeroizing::new([0u8; 128]);
+        padded_key[..key.len()].copy_from_slice(key);
+        buffer.digest_blocks(&*padded_key, |blocks| core.update_blocks(blocks));
+        Ok(Self::Keyed(Box::new(core), Box::new(buffer), digest_size))
     }
-    // Keyed mode: parameter block carries the key length and the padded key
-    // block is fed first (exactly the construction used by the crate's MAC
-    // wrapper, generalised to a runtime output size).
-    let mut core = Blake2bVarCore::new_with_params(&[], &[], key.len(), digest_size);
-    let mut buffer: Buffer<Blake2bVarCore> = Default::default();
-    let mut padded_key = [0u8; 128];
-    padded_key[..key.len()].copy_from_slice(key);
-    let mut input = Vec::with_capacity(padded_key.len() + data.len());
-    input.extend_from_slice(&padded_key);
-    input.extend_from_slice(data);
-    buffer.digest_blocks(&input, |blocks| core.update_blocks(blocks));
-    let mut full = GenericArray::<u8, U64>::default();
-    core.finalize_variable_core(&mut buffer, &mut full);
-    Ok(full[..digest_size].to_vec())
+
+    pub fn update(&mut self, chunk: &[u8]) {
+        match self {
+            Self::Unkeyed(hasher, _) => hasher.update(chunk),
+            Self::Keyed(core, buffer, _) => {
+                buffer.digest_blocks(chunk, |blocks| core.update_blocks(blocks));
+            }
+        }
+    }
+
+    pub fn finalize(self) -> PyResult<Vec<u8>> {
+        match self {
+            Self::Unkeyed(hasher, digest_size) => {
+                let mut out = vec![0u8; digest_size];
+                hasher
+                    .finalize_variable(&mut out)
+                    .map_err(|_| PyValueError::new_err("blake2b finalize failed"))?;
+                Ok(out)
+            }
+            Self::Keyed(mut core, mut buffer, digest_size) => {
+                let mut full = GenericArray::<u8, U64>::default();
+                core.finalize_variable_core(&mut buffer, &mut full);
+                Ok(full[..digest_size].to_vec())
+            }
+        }
+    }
+}
+
+/// BLAKE2b with configurable key and digest size (RFC 7693), matching
+/// `hashlib.blake2b(digest_size=..., key=...)` byte for byte without copying `data`.
+pub fn blake2b_digest_impl(data: &[u8], key: &[u8], digest_size: usize) -> PyResult<Vec<u8>> {
+    let mut stream = Blake2bStream::new(key, digest_size)?;
+    stream.update(data);
+    stream.finalize()
 }
 
 /// CSPRNG bytes via the OS (`getrandom`).
@@ -112,6 +148,21 @@ mod tests {
         assert_eq!(
             hex(&blake2b_digest_impl(b"abc", b"key", 32).unwrap()),
             "0330531d097355a3f72e80d55c1245ccf79f1704431c6e3887938320442c23c0"
+        );
+        // keyed, empty input: hashlib.blake2b(b"", digest_size=32, key=b"key")
+        assert_eq!(
+            hex(&blake2b_digest_impl(b"", b"key", 32).unwrap()),
+            "e65edfce5a36261cd824cb0f0da736b1109dcf20d2b831d598f337bb3552a3e4"
+        );
+        // keyed, exact 128-byte block: hashlib.blake2b(b"a"*128, digest_size=32, key=b"key")
+        assert_eq!(
+            hex(&blake2b_digest_impl(&[b'a'; 128], b"key", 32).unwrap()),
+            "3481b35f829cfc97d74401cd955fb5ff8794f9bb850f020ccde4cf8480881566"
+        );
+        // keyed, multi-block (500 bytes): hashlib.blake2b(b"x"*500, digest_size=32, key=b"secret-key")
+        assert_eq!(
+            hex(&blake2b_digest_impl(&[b'x'; 500], b"secret-key", 32).unwrap()),
+            "616370f7cdaca37107dfbc1a764409399e89db223d7bedf14ea2975f0fb036e3"
         );
     }
 }

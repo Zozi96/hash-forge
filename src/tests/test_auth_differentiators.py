@@ -163,3 +163,144 @@ def test_inspect_password_algorithms() -> None:
 
     info = manager.inspect(pbkdf2_hasher.hash(PASSWORD))
     assert info is not None and info["iterations"] == 150000
+
+
+def test_interop_respects_policy_and_fips(monkeypatch: pytest.MonkeyPatch) -> None:
+    # allow_legacy_verify=False must block Passlib SHA-1 and Django SHA-1 hashes.
+    no_legacy = PasswordHashPolicy(
+        preferred_algorithm="pbkdf2_sha256",
+        algorithms=("pbkdf2_sha256", "pbkdf2_sha1"),
+        allow_legacy_verify=False,
+    )
+    mgr_no_legacy = HashManager.from_policy(no_legacy)
+    salt = b"passlib-salt-123"
+    dk1 = hashlib.pbkdf2_hmac("sha1", PASSWORD.encode(), salt, 29000, dklen=20)
+    ab64 = lambda b: base64.b64encode(b).decode().rstrip("=").replace("+", ".")  # noqa: E731
+    passlib_sha1 = f"$pbkdf2$29000${ab64(salt)}${ab64(dk1)}"
+    django_sha1 = f"pbkdf2_sha1$29000$seasalt${base64.b64encode(dk1).decode()}"
+    assert mgr_no_legacy.verify(PASSWORD, passlib_sha1) is False
+    assert mgr_no_legacy.verify(PASSWORD, django_sha1) is False
+
+    # FIPS mode must block non-FIPS foreign formats and route both pbkdf2_sha256,
+    # pbkdf2_sha1, and Django pbkdf2_sha256 through hashlib.pbkdf2_hmac.
+    calls: list[str] = []
+    original = hashlib.pbkdf2_hmac
+
+    def spy(name: str, password: bytes, salt_b: bytes, iterations: int, dklen: int | None = None) -> bytes:
+        calls.append(name)
+        return original(name, password, salt_b, iterations, dklen)
+
+    monkeypatch.setattr(hashlib, "pbkdf2_hmac", spy)
+    fips_mgr = HashManager.from_policy(PasswordHashPolicy.fips())
+    assert fips_mgr.verify(PASSWORD, PHC_ARGON2ID) is False
+    assert fips_mgr.verify(PASSWORD, PASSLIB_BCRYPT) is False
+    assert fips_mgr.verify(PASSWORD, _phc_scrypt(PASSWORD)) is False
+
+    calls.clear()
+    sha1_hash = f"pbkdf2_sha1$150000$salt${hashlib.pbkdf2_hmac('sha1', PASSWORD.encode(), b'salt', 150000).hex()}"
+    calls.clear()
+    assert fips_mgr.verify(PASSWORD, sha1_hash) is True
+    assert "sha1" in calls
+
+    calls.clear()
+    assert fips_mgr.verify(PASSWORD, DJANGO_PBKDF2) is True
+    assert "sha256" in calls
+
+
+def test_django_same_iterations_needs_rehash_and_inspect() -> None:
+    fips_mgr = HashManager.from_policy(PasswordHashPolicy.fips())
+    assert fips_mgr.needs_rehash(DJANGO_PBKDF2) is True
+    info = fips_mgr.inspect(DJANGO_PBKDF2)
+    assert info is not None
+    assert info["format"] == "django_pbkdf2_sha256"
+    assert info["iterations"] == 600000
+    ok, migrated = fips_mgr.verify_and_update(PASSWORD, DJANGO_PBKDF2)
+    assert ok is True and migrated is not None and migrated.startswith("pbkdf2_sha256$600000$")
+    assert fips_mgr.needs_rehash(migrated) is False
+
+
+def test_rotate_hash_many_and_validation_for_pepper() -> None:
+    from hash_forge.exceptions import InvalidHasherError
+
+    with pytest.raises(InvalidHasherError):
+        HashManager(PBKDF2Sha256Hasher(), pepper=b"")
+    with pytest.raises(InvalidHasherError):
+        HashManager(PBKDF2Sha256Hasher(), pepper=b"secret", pepper_id="bad$id")
+    with pytest.raises(InvalidHasherError):
+        HashManager(PBKDF2Sha256Hasher(), pepper=b"secret", previous_peppers={"v1": b""})
+
+    manager = HashManager(PBKDF2Sha256Hasher(), pepper=b"p1", pepper_id="v1")
+    h = manager.hash(PASSWORD)
+    rotated = manager.rotate(PASSWORD, h)
+    assert rotated is not None and rotated.endswith("$pepper:v1")
+    assert manager.verify(PASSWORD, rotated) is True
+    info = manager.inspect(h)
+    assert info is not None and info["pepper_id"] == "v1"
+
+    # hash_many on digest hashers must also apply pepper suffix.
+    digest_mgr = HashManager.from_algorithms("blake3", pepper=b"p1", pepper_id="v1")
+    batch = digest_mgr.hash_many(["a", "b"])
+    assert all(item.endswith("$pepper:v1") for item in batch)
+    assert digest_mgr.verify("a", batch[0]) is True
+
+
+def test_verify_or_dummy_avoids_double_kdf_on_first_call() -> None:
+    hasher = PBKDF2Sha256Hasher()
+    manager = HashManager(hasher)
+    hash_calls = 0
+    verify_calls = 0
+    orig_hash = hasher.hash
+    orig_verify = hasher.verify
+
+    def spy_hash(string: str) -> str:
+        nonlocal hash_calls
+        hash_calls += 1
+        return orig_hash(string)
+
+    def spy_verify(string: str, hashed: str) -> bool:
+        nonlocal verify_calls
+        verify_calls += 1
+        return orig_verify(string, hashed)
+
+    hasher.hash = spy_hash  # type: ignore[method-assign]
+    hasher.verify = spy_verify  # type: ignore[method-assign]
+    assert manager.verify_or_dummy(PASSWORD, None) is False
+    assert hash_calls == 0
+    assert verify_calls == 1
+
+
+def test_calibrate_bcrypt_sha256_and_reject_unsupported() -> None:
+    from hash_forge.exceptions import UnsupportedAlgorithmError
+
+    policy = PasswordHashPolicy.calibrate(target_ms=5, algorithm="bcrypt_sha256")
+    assert policy.preferred_algorithm == "bcrypt_sha256"
+    with pytest.raises(UnsupportedAlgorithmError):
+        PasswordHashPolicy.calibrate(target_ms=5, algorithm="sha3_256")
+
+
+def test_argon2_parse_hash_malformed_returns_none() -> None:
+    hasher = Argon2Hasher()
+    assert hasher._parse_hash("argon2$argon2id$v=19$m=notanint,t=3,p=1$salt$hash") is None
+
+
+def test_builder_and_from_policy_accept_pool_and_pepper() -> None:
+    mgr = (
+        HashManager.builder()
+        .with_algorithm("pbkdf2_sha256")
+        .with_pool(max_concurrency=2, max_memory_mb=128, acquire_timeout=1.0)
+        .with_pepper(b"pep", pepper_id="k1")
+        .build()
+    )
+    h = mgr.hash(PASSWORD)
+    assert h.endswith("$pepper:k1")
+    assert mgr.max_concurrency == 2 and mgr.max_memory_mb == 128
+
+    mgr2 = HashManager.from_policy(
+        PasswordHashPolicy.fips(),
+        max_concurrency=2,
+        pepper=b"pep",
+        pepper_id="k2",
+    )
+    assert mgr2.hash(PASSWORD).endswith("$pepper:k2")
+    assert mgr2.max_concurrency == 2
+

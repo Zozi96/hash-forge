@@ -44,4 +44,14 @@ jobs:
         run: |
           python -m venv /tmp/hash-forge-smoke
           /tmp/hash-forge-smoke/bin/pip install dist/*.whl
-          /tmp/hash-forge-smoke/bin/python -c "from hash_forge import HashManager; print(HashManager.quick_hash('smoke')[:20])"
+          /tmp/hash-forge-smoke/bin/python -c "
+          from hash_forge import HashManager, _native
+          from hash_forge.native import native_available
+          assert native_available(), 'native extension not loaded'
+          assert isinstance(_native.digest_bytes('blake3', b'smoke'), bytes), 'expected real bytes'
+          for alg in ('argon2', 'bcrypt', 'scrypt', 'pbkdf2_sha256', 'blake3'):
+              mgr = HashManager.from_algorithms(alg)
+              h = mgr.hash('smoke')
+              assert mgr.verify('smoke', h), f'verify failed for {alg}'
+          print('wheel smoke OK')
+          "
