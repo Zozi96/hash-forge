@@ -18,6 +18,7 @@ from hash_forge.native import (
     DEFAULT_ARGON2_MAX_MEMORY_COST,
     DEFAULT_ARGON2_MAX_PARALLELISM,
     DEFAULT_ARGON2_MAX_TIME_COST,
+    NativeBudgetPermit,
     NativePepperRing,
 )
 from hash_forge.policy import PasswordHashPolicy, canonical_algorithm, classify_algorithm
@@ -203,6 +204,28 @@ class HashManager(AsyncHashMixin):
             )
         return None
 
+    def _acquire_sync(self, hashed_string: str | None = None) -> NativeBudgetPermit | None:
+        """Acquire a blocking permit from the unified Rust limiter when limits are configured."""
+        if self._limiter is None:
+            return None
+        return self._limiter.acquire_blocking(self._estimate_mb(hashed_string), self.acquire_timeout)
+
+    def _validate_hash_allowed(self) -> None:
+        if self.policy is not None:
+            self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
+        if self._had_active_pepper and self._pepper_ring is not None and self._pepper_ring.is_closed:
+            raise ValueError("PepperRing is closed")
+
+    def _hash_unlocked(self, string: str) -> str:
+        self._validate_hash_allowed()
+        if self._pepper_ring is not None and self._pepper_ring.has_pepper:
+            atomic = self._pepper_hash_builtin(string.encode())
+            if atomic is not None:
+                return atomic
+            base = self.preferred_hasher.hash(self._pepper_ring.apply_current(string.encode()))
+            return f"{base}$pepper:{self.pepper_id}"
+        return self.preferred_hasher.hash(string)
+
     def hash(self, string: str) -> str:
         """
         Hashes the given string using the preferred hasher.
@@ -213,17 +236,12 @@ class HashManager(AsyncHashMixin):
         Returns:
             str: The hashed string.
         """
-        if self.policy is not None:
-            self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
-        if self._had_active_pepper and self._pepper_ring is not None and self._pepper_ring.is_closed:
-            raise ValueError("PepperRing is closed")
-        if self._pepper_ring is not None and self._pepper_ring.has_pepper:
-            atomic = self._pepper_hash_builtin(string.encode())
-            if atomic is not None:
-                return atomic
-            base = self.preferred_hasher.hash(self._pepper_ring.apply_current(string.encode()))
-            return f"{base}$pepper:{self.pepper_id}"
-        return self.preferred_hasher.hash(string)
+        self._validate_hash_allowed()
+        permit = self._acquire_sync()
+        if permit is None:
+            return self._hash_unlocked(string)
+        with permit:
+            return self._hash_unlocked(string)
 
     # --- Pepper helpers (ticket #44 / #53) ---
     @staticmethod
@@ -263,17 +281,7 @@ class HashManager(AsyncHashMixin):
             DEFAULT_ARGON2_MAX_PARALLELISM,
         )
 
-    def verify(self, string: str, hashed_string: str) -> bool:
-        """
-        Verifies if a given string matches a hashed string using the appropriate hashing algorithm.
-
-        Args:
-            string (str): The plain text string to verify.
-            hashed_string (str): The hashed string to compare against.
-
-        Returns:
-            bool: True if the string matches the hashed string, False otherwise.
-        """
+    def _verify_unlocked(self, string: str, hashed_string: str) -> bool:
         base_hash, stored_pepper_id = self._split_pepper_suffix(hashed_string)
         if stored_pepper_id is not None or self.has_pepper:
             if stored_pepper_id is not None:
@@ -285,6 +293,23 @@ class HashManager(AsyncHashMixin):
                 return self._verify_inner(peppered, base_hash)
             return self._verify_inner(string, base_hash)
         return self._verify_inner(string, hashed_string)
+
+    def verify(self, string: str, hashed_string: str) -> bool:
+        """
+        Verifies if a given string matches a hashed string using the appropriate hashing algorithm.
+
+        Args:
+            string (str): The plain text string to verify.
+            hashed_string (str): The hashed string to compare against.
+
+        Returns:
+            bool: True if the string matches the hashed string, False otherwise.
+        """
+        permit = self._acquire_sync(hashed_string)
+        if permit is None:
+            return self._verify_unlocked(string, hashed_string)
+        with permit:
+            return self._verify_unlocked(string, hashed_string)
 
     def _verify_inner(self, string: str, hashed_string: str) -> bool:
         """Verify without pepper handling (foreign formats first to avoid double KDF work)."""
@@ -358,10 +383,20 @@ class HashManager(AsyncHashMixin):
             base = f"{alg}${iterations}${'00' * salt_len}${'00' * dklen}"
         else:
             # Unknown/custom hasher: fall back to hashing a dummy constant once.
-            return self.hash("hash-forge-dummy-password")
+            return self._hash_unlocked("hash-forge-dummy-password")
         if self.has_pepper:
             return f"{base}$pepper:{self.pepper_id}"
         return base
+
+    def _verify_or_dummy_unlocked(self, string: str, hashed_string: str | None) -> bool:
+        if hashed_string is not None:
+            return self._verify_unlocked(string, hashed_string)
+        with self._dummy_lock:
+            if self._dummy_hash is None:
+                self._dummy_hash = self._build_dummy_hash()
+            dummy = self._dummy_hash
+        self._verify_unlocked(string, dummy)
+        return False
 
     def verify_or_dummy(self, string: str, hashed_string: str | None) -> bool:
         """Verify, or do full dummy work when there is no hash (ticket #44).
@@ -371,14 +406,11 @@ class HashManager(AsyncHashMixin):
         against a synthetic cost-matched dummy hash (avoiding double KDF
         work on the first call), and False is returned.
         """
-        if hashed_string is not None:
-            return self.verify(string, hashed_string)
-        with self._dummy_lock:
-            if self._dummy_hash is None:
-                self._dummy_hash = self._build_dummy_hash()
-            dummy = self._dummy_hash
-        self.verify(string, dummy)
-        return False
+        permit = self._acquire_sync(hashed_string)
+        if permit is None:
+            return self._verify_or_dummy_unlocked(string, hashed_string)
+        with permit:
+            return self._verify_or_dummy_unlocked(string, hashed_string)
 
     def needs_rehash(self, hashed_string: str) -> bool:
         """
@@ -431,7 +463,11 @@ class HashManager(AsyncHashMixin):
         method = getattr(self.preferred_hasher, "hash_bytes", None)
         if method is None:
             raise TypeError(f"Hasher {self.preferred_hasher.algorithm} does not support hash_bytes")
-        return str(method(data))
+        permit = self._acquire_sync()
+        if permit is None:
+            return str(method(data))
+        with permit:
+            return str(method(data))
 
     def verify_bytes(self, data: bytes | memoryview, hashed_string: str) -> bool:
         """Verify raw bytes against a hash produced by :meth:`hash_bytes`."""
@@ -447,7 +483,11 @@ class HashManager(AsyncHashMixin):
         method = getattr(hasher, "verify_bytes", None)
         if method is None:
             return False
-        return bool(method(data, hashed_string))
+        permit = self._acquire_sync(hashed_string)
+        if permit is None:
+            return bool(method(data, hashed_string))
+        with permit:
+            return bool(method(data, hashed_string))
 
     def hash_file(self, path: str | os.PathLike[str]) -> str:
         """Hash a file with bounded memory using the preferred hasher."""

@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 use crate::domain::error::CoreError;
 use crate::domain::{digests, formats, interop, kdf, streaming};
 
+pub(crate) mod limiter;
 mod secrets;
 
 const DETACH_THRESHOLD_BYTES: usize = 16 * 1024;
@@ -577,6 +578,8 @@ pub fn register_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(estimate_hash_memory_mb, m)?)?;
     m.add_class::<secrets::NativePepperRing>()?;
     m.add_class::<secrets::NativeBlake2Key>()?;
+    m.add_class::<limiter::NativeResourceLimiter>()?;
+    m.add_class::<limiter::NativeBudgetPermit>()?;
     Ok(())
 }
 

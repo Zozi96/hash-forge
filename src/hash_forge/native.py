@@ -282,3 +282,8 @@ def estimate_hash_memory_mb(hashed: str) -> float | None:
 
 NativePepperRing = _native.NativePepperRing
 NativeBlake2Key = _native.NativeBlake2Key
+
+# --- Unified resource limiter (ticket #54) ---
+
+NativeResourceLimiter = _native.NativeResourceLimiter
+NativeBudgetPermit = _native.NativeBudgetPermit

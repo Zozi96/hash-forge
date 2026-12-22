@@ -5,5 +5,6 @@ pub mod error;
 pub mod formats;
 pub mod interop;
 pub mod kdf;
+pub mod limiter;
 pub mod secrets;
 pub mod streaming;
