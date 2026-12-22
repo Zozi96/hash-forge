@@ -82,18 +82,76 @@ class PasswordHashPolicy:
         )
 
     @classmethod
-    def calibrate(cls, target_ms: int = 250) -> PasswordHashPolicy:
-        """Calibrate PBKDF2 iterations to a target runtime on this machine."""
+    def calibrate(
+        cls, target_ms: int = 250, algorithm: AlgorithmType = "pbkdf2_sha256"
+    ) -> PasswordHashPolicy:
+        """Calibrate an algorithm's cost to a target runtime on this machine.
+
+        Supports PBKDF2-SHA256 (the historical behaviour: double the
+        iteration count until ``target_ms`` is reached), Argon2id
+        (raise time_cost, then memory), Scrypt (double N) and BCrypt
+        (raise rounds).
+        """
+        sample = "hash-forge-policy-calibration"
+
+        def _measure(hasher: Any) -> float:
+            start = time.perf_counter()
+            hasher.hash(sample)
+            return (time.perf_counter() - start) * 1000
+
+        if algorithm == "argon2":
+            from hash_forge.hashers.argon2_hasher import Argon2Hasher
+
+            time_cost, memory_cost = 2, 32768
+            while _measure(
+                Argon2Hasher(time_cost=time_cost, memory_cost=memory_cost, parallelism=1, hash_len=32)
+            ) < target_ms:
+                if time_cost < 10:
+                    time_cost += 1
+                elif memory_cost < 262144:
+                    memory_cost *= 2
+                else:
+                    break
+            return cls(
+                preferred_algorithm="argon2",
+                algorithms=("argon2",),
+                algorithm_options={
+                    "argon2": {
+                        "time_cost": time_cost,
+                        "memory_cost": memory_cost,
+                        "parallelism": 1,
+                        "hash_len": 32,
+                    }
+                },
+            )
+        if algorithm == "scrypt":
+            from hash_forge.hashers.scrypt_hasher import ScryptHasher
+
+            n = 16384
+            while _measure(ScryptHasher(work_factor=n)) < target_ms and n < 2**20:
+                n *= 2
+            return cls(
+                preferred_algorithm="scrypt",
+                algorithms=("scrypt",),
+                algorithm_options={"scrypt": {"work_factor": n}},
+            )
+        if algorithm == "bcrypt":
+            from hash_forge.hashers.bcrypt_hasher import BCryptHasher
+
+            rounds = 12
+            while _measure(BCryptHasher(rounds=rounds)) < target_ms and rounds < 20:
+                rounds += 1
+            return cls(
+                preferred_algorithm="bcrypt",
+                algorithms=("bcrypt",),
+                algorithm_options={"bcrypt": {"rounds": rounds}},
+            )
         from hash_forge.hashers.pbkdf2_hasher import PBKDF2Sha256Hasher
 
         iterations = DEFAULT_PBKDF2_ITERATIONS
-        sample = "hash-forge-policy-calibration"
         while iterations < 2_000_000:
             hasher = PBKDF2Sha256Hasher(iterations=iterations)
-            start = time.perf_counter()
-            hasher.hash(sample)
-            elapsed_ms = (time.perf_counter() - start) * 1000
-            if elapsed_ms >= target_ms:
+            if _measure(hasher) >= target_ms:
                 break
             iterations *= 2
         return cls(

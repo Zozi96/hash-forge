@@ -1,5 +1,7 @@
 """Hash Manager - Main orchestrator for hash operations."""
 
+import hashlib
+import hmac as hmac_module
 from typing import Any
 
 from hash_forge.config.config_loader import HashForgeConfig
@@ -9,6 +11,7 @@ from hash_forge.core.builder import HashManagerBuilder
 from hash_forge.core.factory import HasherFactory
 from hash_forge.core.protocols import PHasher, get_algorithm_token
 from hash_forge.exceptions import InvalidHasherError
+from hash_forge.interop import detect_format, inspect_interop, verify_interop
 from hash_forge.policy import PasswordHashPolicy, canonical_algorithm, classify_algorithm
 from hash_forge.types import AlgorithmType
 
@@ -24,6 +27,9 @@ class HashManager(AsyncHashMixin):
         max_concurrency: int | None = None,
         max_memory_mb: int | None = None,
         acquire_timeout: float | None = None,
+        pepper: bytes | str | None = None,
+        pepper_id: str = "1",
+        previous_peppers: dict[str, bytes | str] | None = None,
     ) -> None:
         """
         Initialize the HashManager instance with one or more hashers.
@@ -57,6 +63,17 @@ class HashManager(AsyncHashMixin):
         self.max_concurrency = max_concurrency
         self.max_memory_mb = max_memory_mb
         self.acquire_timeout = acquire_timeout
+        # Rotating pepper (ticket #44). When set, passwords are pre-keyed
+        # with HMAC-SHA256(pepper, password) before hashing and the hash
+        # carries a ``$pepper:<id>`` suffix so old peppers keep verifying
+        # (via previous_peppers) and are flagged for rehash/rotation.
+        self.pepper: bytes | None = pepper.encode() if isinstance(pepper, str) else pepper
+        self.pepper_id = pepper_id
+        self.previous_peppers: dict[str, bytes] = {
+            key: (value.encode() if isinstance(value, str) else value)
+            for key, value in (previous_peppers or {}).items()
+        }
+        self._dummy_hash: str | None = None
         logger.info(
             "HashManager initialized with %s hasher(s), preferred: %s",
             len(hashers),
@@ -75,7 +92,32 @@ class HashManager(AsyncHashMixin):
         """
         if self.policy is not None:
             self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
+        if self.pepper is not None:
+            base = self.preferred_hasher.hash(self._apply_pepper(string, self.pepper))
+            return f"{base}$pepper:{self.pepper_id}"
         return self.preferred_hasher.hash(string)
+
+    # --- Pepper helpers (ticket #44) ---
+    @staticmethod
+    def _apply_pepper(string: str, pepper: bytes) -> str:
+        """Key a password with a pepper (HMAC-SHA256, hex encoded)."""
+        return hmac_module.new(pepper, string.encode(), hashlib.sha256).hexdigest()
+
+    @staticmethod
+    def _split_pepper_suffix(hashed_string: str) -> tuple[str, str | None]:
+        """Split a trailing ``$pepper:<id>`` suffix from a hash string."""
+        base, separator, pepper_id = hashed_string.rpartition("$pepper:")
+        if separator and base:
+            return base, pepper_id
+        return hashed_string, None
+
+    def _pepper_for(self, pepper_id: str | None) -> bytes | None:
+        """Return the pepper bytes for a stored pepper id, if known."""
+        if pepper_id is None:
+            return None
+        if self.pepper is not None and pepper_id == self.pepper_id:
+            return self.pepper
+        return self.previous_peppers.get(pepper_id)
 
     def verify(self, string: str, hashed_string: str) -> bool:
         """
@@ -88,8 +130,21 @@ class HashManager(AsyncHashMixin):
         Returns:
             bool: True if the string matches the hashed string, False otherwise.
         """
+        base_hash, stored_pepper_id = self._split_pepper_suffix(hashed_string)
+        if stored_pepper_id is not None or self.pepper is not None:
+            pepper = self._pepper_for(stored_pepper_id) if stored_pepper_id is not None else None
+            if stored_pepper_id is not None and pepper is None:
+                return False
+            candidate = self._apply_pepper(string, pepper) if pepper is not None else string
+            return self._verify_inner(candidate, base_hash)
+        return self._verify_inner(string, hashed_string)
+
+    def _verify_inner(self, string: str, hashed_string: str) -> bool:
+        """Verify without pepper handling (native formats, then interop)."""
         hasher: PHasher | None = self._get_hasher_by_hash(hashed_string)
         if hasher is None:
+            if detect_format(hashed_string) is not None:
+                return verify_interop(string, hashed_string)
             logger.warning("No hasher found for hash string: %s...", hashed_string[:20])
             return False
         if self.policy is not None:
@@ -99,7 +154,25 @@ class HashManager(AsyncHashMixin):
                 logger.debug("Verification blocked by policy for %s", hasher.algorithm)
                 return False
         logger.debug("Verifying with %s", hasher.algorithm)
-        return hasher.verify(string, hashed_string)
+        if hasher.verify(string, hashed_string):
+            return True
+        # Foreign variants of a known algorithm (e.g. Django PBKDF2).
+        return verify_interop(string, hashed_string)
+
+    def verify_or_dummy(self, string: str, hashed_string: str | None) -> bool:
+        """Verify, or do full dummy work when there is no hash (ticket #44).
+
+        Prevents user-enumeration timing leaks: when ``hashed_string``
+        is None (unknown user) a real verification is still executed
+        against a precomputed dummy hash of the preferred algorithm,
+        and False is returned.
+        """
+        if hashed_string is not None:
+            return self.verify(string, hashed_string)
+        if self._dummy_hash is None:
+            self._dummy_hash = self.hash("hash-forge-dummy-password")
+        self.verify(string, self._dummy_hash)
+        return False
 
     def needs_rehash(self, hashed_string: str) -> bool:
         """
@@ -115,6 +188,12 @@ class HashManager(AsyncHashMixin):
         Returns:
             bool: True if the hashed string needs to be rehashed, False otherwise.
         """
+        base_hash, stored_pepper_id = self._split_pepper_suffix(hashed_string)
+        if self.pepper is not None and stored_pepper_id != self.pepper_id:
+            return True
+        if stored_pepper_id is not None and self.pepper is None:
+            return True
+        hashed_string = base_hash
         hasher: PHasher | None = self._get_hasher_by_hash(hashed_string)
         if hasher is None:
             return True
@@ -354,9 +433,21 @@ class HashManager(AsyncHashMixin):
             algorithm-specific parameters (e.g. ``iterations``, ``rounds``),
             or ``None`` if no registered hasher recognises the hash.
         """
+        base_hash, _stored_pepper_id = self._split_pepper_suffix(hashed_string)
+        hashed_string = base_hash
         hasher = self._get_hasher_by_hash(hashed_string)
         if hasher is None:
-            return None
+            interop_info = inspect_interop(hashed_string)
+            if interop_info is None:
+                return None
+            canonical = canonical_algorithm(str(interop_info["algorithm"]))
+            category = classify_algorithm(canonical)
+            return {
+                **interop_info,
+                "algorithm": canonical,
+                "category": category,
+                "deprecated": category == "deprecated",
+            }
         canonical = canonical_algorithm(hasher.algorithm)
         category = classify_algorithm(hasher.algorithm)
         info: dict[str, Any] = {

@@ -91,6 +91,7 @@ class AsyncHashMixin:
 
         def hash(self, string: str) -> str: ...
         def verify(self, string: str, hashed_string: str) -> bool: ...
+        def verify_or_dummy(self, string: str, hashed_string: str | None) -> bool: ...
         def needs_rehash(self, hashed_string: str) -> bool: ...
 
     # Pool state (initialised lazily per event loop; see _ensure_pool).
@@ -206,6 +207,11 @@ class AsyncHashMixin:
         """Asynchronously verify if a string matches a hashed string."""
         logger.debug("Async verification")
         return await self._run_bounded(self.verify, string, hashed_string, hashed_string=hashed_string)
+
+    async def verify_or_dummy_async(self, string: str, hashed_string: str | None) -> bool:
+        """Async verify_or_dummy: full dummy verification work on None."""
+        result = await self._run_bounded(self.verify_or_dummy, string, hashed_string)
+        return bool(result)
 
     async def needs_rehash_async(self, hashed_string: str) -> bool:
         """Asynchronously check if a hashed string needs to be rehashed."""
