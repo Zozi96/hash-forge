@@ -49,7 +49,7 @@ class AsyncHashMixin:
             hashed = await hash_manager.hash_async("my_password")
         """
         loop = asyncio.get_running_loop()
-        logger.debug(f"Async hashing with {self.preferred_hasher.algorithm}")
+        logger.debug("Async hashing with %s", self.preferred_hasher.algorithm)
         return await loop.run_in_executor(None, self.hash, string)
 
     async def verify_async(self, string: str, hashed_string: str) -> bool:
@@ -106,7 +106,7 @@ class AsyncHashMixin:
         Example:
             hashes = await hash_manager.hash_many_async(["pass1", "pass2", "pass3"])
         """
-        logger.info(f"Async hashing {len(strings)} strings concurrently")
+        logger.info("Async hashing %s strings concurrently", len(strings))
         tasks = [self.hash_async(s) for s in strings]
         return await asyncio.gather(*tasks)
 
@@ -129,6 +129,6 @@ class AsyncHashMixin:
                 ("pass2", hash2),
             ])
         """
-        logger.info(f"Async verifying {len(pairs)} pairs concurrently")
+        logger.info("Async verifying %s pairs concurrently", len(pairs))
         tasks = [self.verify_async(string, hashed) for string, hashed in pairs]
         return await asyncio.gather(*tasks)

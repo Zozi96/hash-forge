@@ -41,7 +41,9 @@ class HashManager(AsyncHashMixin):
         self.preferred_hasher: PHasher = hashers[0]
         self.policy: PasswordHashPolicy | None = None
         logger.info(
-            f"HashManager initialized with {len(hashers)} hasher(s), preferred: {self.preferred_hasher.algorithm}"
+            "HashManager initialized with %s hasher(s), preferred: %s",
+            len(hashers),
+            self.preferred_hasher.algorithm,
         )
 
     def hash(self, string: str) -> str:
@@ -71,15 +73,15 @@ class HashManager(AsyncHashMixin):
         """
         hasher: PHasher | None = self._get_hasher_by_hash(hashed_string)
         if hasher is None:
-            logger.warning(f"No hasher found for hash string: {hashed_string[:20]}...")
+            logger.warning("No hasher found for hash string: %s...", hashed_string[:20])
             return False
         if self.policy is not None:
             try:
                 self.policy.validate_for_verify(hasher.algorithm)
             except ValueError:
-                logger.debug(f"Verification blocked by policy for {hasher.algorithm}")
+                logger.debug("Verification blocked by policy for %s", hasher.algorithm)
                 return False
-        logger.debug(f"Verifying with {hasher.algorithm}")
+        logger.debug("Verifying with %s", hasher.algorithm)
         return hasher.verify(string, hashed_string)
 
     def needs_rehash(self, hashed_string: str) -> bool:
@@ -122,15 +124,15 @@ class HashManager(AsyncHashMixin):
         if algorithm is not None:
             hasher = self.hasher_map.get(algorithm)
             if hasher is not None:
-                logger.debug(f"Hasher {hasher.algorithm} can handle the hash")
+                logger.debug("Hasher %s can handle the hash", hasher.algorithm)
                 return hasher
 
         for _, hasher in self.hashers:
             if hasher.can_handle(hashed_string):
-                logger.debug(f"Hasher {hasher.algorithm} can handle the hash")
+                logger.debug("Hasher %s can handle the hash", hasher.algorithm)
                 return hasher
 
-        logger.warning(f"No hasher found to handle hash starting with: {hashed_string[:20]}...")
+        logger.warning("No hasher found to handle hash starting with: %s...", hashed_string[:20])
         return None
 
     @classmethod

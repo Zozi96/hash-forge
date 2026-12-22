@@ -1,9 +1,8 @@
 import binascii
-import hashlib
-import hmac
 from typing import ClassVar
 
 from hash_forge.core.protocols import PHasher
+from hash_forge.native import blake2b_digest, constant_time_eq
 
 
 class Blake2Hasher(PHasher):
@@ -33,9 +32,7 @@ class Blake2Hasher(PHasher):
         Returns:
             str: The formatted hash string containing the algorithm, digest size, and hashed value.
         """
-        hasher = hashlib.blake2b(digest_size=self.digest_size, key=self.key.encode())
-        hasher.update(_string.encode())
-        hashed: bytes = hasher.digest()
+        hashed: bytes = blake2b_digest(_string.encode(), self.key.encode(), self.digest_size)
         hashed_hex: str = binascii.hexlify(hashed).decode('ascii')
         return f'{self.algorithm}${self.digest_size}${hashed_hex}'
 
@@ -58,10 +55,10 @@ class Blake2Hasher(PHasher):
             algorithm, digest_size, hashed_val = _hashed_string.split('$', 2)
             if algorithm not in {self.algorithm, self.legacy_algorithm} or int(digest_size) != self.digest_size:
                 return False
-            hasher = hashlib.blake2b(digest_size=int(digest_size), key=self.key.encode())
-            hasher.update(_string.encode())
-            hashed_input: str = binascii.hexlify(hasher.digest()).decode('ascii')
-            return hmac.compare_digest(hashed_val, hashed_input)
+            hashed_input: str = binascii.hexlify(
+                blake2b_digest(_string.encode(), self.key.encode(), int(digest_size))
+            ).decode('ascii')
+            return constant_time_eq(hashed_val.encode(), hashed_input.encode())
         except (ValueError, TypeError, IndexError):
             return False
 
