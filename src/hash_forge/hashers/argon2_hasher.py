@@ -1,15 +1,33 @@
-from contextlib import suppress
-from functools import partial
-from typing import Any, ClassVar, cast
+"""Argon2id hasher backed by the native Rust core (`argon2` crate).
 
-from hash_forge.config.settings import MIN_ARGON2_MEMORY_COST, MIN_ARGON2_TIME_COST
+Wire format is unchanged from v3.x: ``argon2`` followed by the standard
+PHC string produced by argon2-cffi, e.g.
+``argon2$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>``. Hashes produced
+by argon2-cffi verify here and vice versa.
+"""
+
+from typing import ClassVar
+
+from hash_forge.config.settings import (
+    DEFAULT_ARGON2_HASH_LEN,
+    DEFAULT_ARGON2_MEMORY_COST,
+    DEFAULT_ARGON2_TIME_COST,
+    MIN_ARGON2_MEMORY_COST,
+    MIN_ARGON2_TIME_COST,
+)
 from hash_forge.core.protocols import PHasher
 from hash_forge.exceptions import InvalidHasherError
+from hash_forge.native import argon2_hash, argon2_needs_rehash, argon2_verify
+
+# argon2-cffi's PasswordHasher defaults, kept so a bare Argon2Hasher()
+# behaves exactly as it did in v3.x.
+_DEFAULT_PARALLELISM = 4
+_DEFAULT_SALT_LEN = 16
 
 
 class Argon2Hasher(PHasher):
     algorithm: ClassVar[str] = "argon2"
-    library_module: ClassVar[str] = "argon2"
+    library_module: ClassVar[str | None] = None
 
     def __init__(
         self,
@@ -19,17 +37,6 @@ class Argon2Hasher(PHasher):
         parallelism: int | None = None,
         hash_len: int | None = None,
     ) -> None:
-        """
-        Initialize the Argon2Hasher with optional parameters for hashing configuration.
-
-        Args:
-            time_cost (int | None): The time cost parameter for Argon2. Defaults to None.
-            salt_len (int | None): The length of the salt. Defaults to None.
-            memory_cost (int | None): The memory cost parameter for Argon2. Defaults to None.
-            parallelism (int | None): The degree of parallelism for Argon2. Defaults to None.
-            hash_len (int | None): The length of the resulting hash. Defaults to None.
-        """
-        self.argon2 = self.load_library(self.library_module)
         if time_cost is not None and time_cost < MIN_ARGON2_TIME_COST:
             raise InvalidHasherError(f"Argon2 time_cost must be at least {MIN_ARGON2_TIME_COST}")
         if memory_cost is not None and memory_cost < MIN_ARGON2_MEMORY_COST:
@@ -45,79 +52,72 @@ class Argon2Hasher(PHasher):
         self.parallelism = parallelism
         self.hash_len = hash_len
         self.salt_len = salt_len
-        self.ph = self._get_hasher()
 
-    __slots__ = ("argon2", "time_cost", "memory_cost", "parallelism", "hash_len", "salt_len", "ph")
+    __slots__ = ("time_cost", "memory_cost", "parallelism", "hash_len", "salt_len")
+
+    @property
+    def _time_cost(self) -> int:
+        return self.time_cost if self.time_cost is not None else DEFAULT_ARGON2_TIME_COST
+
+    @property
+    def _memory_cost(self) -> int:
+        return self.memory_cost if self.memory_cost is not None else DEFAULT_ARGON2_MEMORY_COST
+
+    @property
+    def _parallelism(self) -> int:
+        return self.parallelism if self.parallelism is not None else _DEFAULT_PARALLELISM
+
+    @property
+    def _hash_len(self) -> int:
+        return self.hash_len if self.hash_len is not None else DEFAULT_ARGON2_HASH_LEN
+
+    @property
+    def _salt_len(self) -> int:
+        return self.salt_len if self.salt_len is not None else _DEFAULT_SALT_LEN
+
+    @staticmethod
+    def _to_phc(hashed_string: str) -> str:
+        """Strip the ``argon2`` prefix, returning the bare PHC string."""
+        if hashed_string.startswith("argon2$"):
+            return hashed_string[len("argon2") :]
+        return hashed_string
 
     def hash(self, _string: str, /) -> str:
-        """
-        Hashes the given string using Argon2 algorithm.
+        """Hash a string with Argon2id; returns ``argon2<PHC>``."""
+        return self.algorithm + argon2_hash(
+            _string.encode(),
+            self._time_cost,
+            self._memory_cost,
+            self._parallelism,
+            self._hash_len,
+            self._salt_len,
+        )
 
-        Args:
-            _string (str): The string to be hashed.
-
-        Returns:
-            str: The formatted hash string containing the algorithm, time cost, memory cost, parallelism, salt, and
-            hashed value.
-        """
-
-        return self.algorithm + cast(str, self.ph.hash(_string))
+    def hash_bytes(self, data: bytes | memoryview) -> str:
+        """Hash raw bytes with Argon2id (no text encoding step)."""
+        return self.algorithm + argon2_hash(
+            bytes(data),
+            self._time_cost,
+            self._memory_cost,
+            self._parallelism,
+            self._hash_len,
+            self._salt_len,
+        )
 
     def verify(self, _string: str, _hashed_string: str, /) -> bool:
-        """
-        Verifies if a given string matches the provided hashed string using Argon2.
+        """Verify a string against an ``argon2<PHC>`` (or bare PHC) hash."""
+        return argon2_verify(_string.encode(), self._to_phc(_hashed_string))
 
-        Args:
-            _string (str): The plain string to verify.
-            _hashed_string (str): The hashed string to compare against.
-
-        Returns:
-            bool: True if the string matches the hashed string, False otherwise.
-        """
-        with suppress(self.argon2.exceptions.VerifyMismatchError, self.argon2.exceptions.InvalidHash, Exception):
-            _, _hashed_string = _hashed_string.split("$", 1)
-            return cast(bool, self.ph.verify("$" + _hashed_string, _string))
-        return False
+    def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
+        """Verify raw bytes against an ``argon2<PHC>`` hash."""
+        return argon2_verify(bytes(data), self._to_phc(_hashed_string))
 
     def needs_rehash(self, _hashed_string: str, /) -> bool:
-        """
-        Determines if the given hashed string needs to be rehashed based on the current time cost.
-
-        Args:
-            _hashed_string (str): The hashed string to check.
-
-        Returns:
-            bool: True if the hashed string needs to be rehashed, False otherwise.
-        """
-        with suppress(self.argon2.exceptions.InvalidHash, Exception):
-            _, _hashed_string = _hashed_string.split("$", 1)
-            return cast(bool, self.ph.check_needs_rehash("$" + _hashed_string))
-        return False
-
-    def _get_hasher(self) -> Any:
-        """
-        Creates and returns a configured instance of argon2.PasswordHasher.
-
-        This method uses the provided configuration parameters to set up the
-        PasswordHasher instance. The parameters that can be configured are:
-        - time_cost: The time cost parameter for the Argon2 algorithm.
-        - memory_cost: The memory cost parameter for the Argon2 algorithm.
-        - parallelism: The parallelism parameter for the Argon2 algorithm.
-        - hash_len: The length of the generated hash.
-        - salt_len: The length of the salt.
-
-        Returns:
-            argon2.PasswordHasher: A configured instance of the PasswordHasher.
-        """
-        hasher_partial = partial(self.argon2.PasswordHasher)
-        if self.time_cost:
-            hasher_partial.keywords["time_cost"] = self.time_cost
-        if self.memory_cost:
-            hasher_partial.keywords["memory_cost"] = self.memory_cost
-        if self.parallelism:
-            hasher_partial.keywords["parallelism"] = self.parallelism
-        if self.hash_len:
-            hasher_partial.keywords["hash_len"] = self.hash_len
-        if self.salt_len:
-            hasher_partial.keywords["salt_len"] = self.salt_len
-        return hasher_partial()
+        """True when the stored PHC parameters differ from this hasher's."""
+        return argon2_needs_rehash(
+            self._to_phc(_hashed_string),
+            self._time_cost,
+            self._memory_cost,
+            self._parallelism,
+            self._hash_len,
+        )

@@ -21,6 +21,13 @@ ripemd = "0.1"
 sha2 = "0.10"
 digest = "0.10"
 getrandom = "0.2"
+argon2 = "0.5"
+bcrypt = "0.17"
+scrypt = "0.11"
+pbkdf2 = "0.12"
+hmac = "0.12"
+sha1 = "0.10"
+zeroize = "1"
 
 [profile.release]
 opt-level = 3
