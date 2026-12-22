@@ -23,6 +23,10 @@ Hash Forge is a flexible and secure hash management tool that supports multiple 
 - **Performance Optimized**: O(1) hasher lookup, async batch operations 3-5x faster.
 - **Security Focused**: Enforces minimum security parameters and uses cryptographically secure random generation.
 - **Well Documented**: Comprehensive examples, security guidelines, and contribution docs.
+- **Native Rust Core (v4.0)**: All algorithms are implemented with audited Rust crates (PyO3/maturin) — **zero external Python runtime dependencies**.
+- **Binary, File & Batch APIs**: `hash_bytes`/`verify_bytes`, `hash_file`/`verify_file` (mmap streaming, bounded memory), and parallel `hash_many`/`verify_many` batches (rayon, GIL released).
+- **Bounded Async Pool**: `max_concurrency` / `max_memory_mb` / `acquire_timeout` backpressure for memory-hard KDFs under web load.
+- **Passlib Successor Features**: PHC/Passlib/Django hash migration via `verify_and_update()`, `verify_or_dummy()` timing protection, and rotating peppers.
 
 ## Installation
 
@@ -32,28 +36,33 @@ pip install hash-forge
 
 ### Optional Dependencies
 
-Hash Forge provides optional dependencies for specific hashing algorithms. To install these, use:
+None. Since v4.0 every algorithm ships in the wheel itself, powered by
+the native Rust core. The v3.x extras still work as empty no-ops, so
+existing commands like the one below keep installing fine:
 
-- **bcrypt** support:
+```bash
+pip install "hash-forge[argon2,bcrypt,crypto,blake3]"  # extras are no-ops in v4
+```
 
-  ```bash
-  pip install "hash-forge[bcrypt]"
-  ```
-- **Argon2** support:
+Prebuilt abi3 wheels (Python 3.11+) are published for manylinux and
+musllinux (x86_64, aarch64), macOS (x86_64, arm64) and Windows
+(x64, arm64). Building from the sdist requires a stable Rust toolchain.
+See `docs/migration-v3-to-v4.md` for the v3 → v4 migration guide.
 
-  ```bash
-  pip install "hash-forge[argon2]"
-  ```
-- **Whirlpool and RIPEMD-160** support:
+### Native APIs (v4.0)
 
-  ```bash
-  pip install "hash-forge[crypto]"
-  ```
-- **Blake3** support:
+```python
+from hash_forge import HashManager
 
-  ```bash
-  pip install "hash-forge[blake3]"
-  ```
+manager = HashManager.from_algorithms("blake3")
+manager.hash_bytes(b"\x00 binary")                 # bytes / memoryview, no encoding
+manager.hash_file("large-file.bin")                 # streaming, bounded memory
+manager.hash_many([f"item-{i}" for i in range(10_000)])  # one parallel native batch
+
+auth = HashManager.from_algorithms("argon2")
+auth.verify_or_dummy(password, stored_hash_or_none)  # timing-safe login
+ok, new_hash = auth.verify_and_update(password, "$2b$12$...")  # Passlib/PHC/Django migration
+```
 
 ## Quick Start
 

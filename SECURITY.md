@@ -6,11 +6,9 @@ We release patches for security vulnerabilities in the following versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 4.0.x   | :white_check_mark: |
 | 3.2.x   | :white_check_mark: |
-| 3.1.x   | :white_check_mark: |
-| 3.0.x   | :white_check_mark: |
-| 2.1.x   | :white_check_mark: |
-| < 2.0   | :x:                |
+| < 3.2   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -42,7 +40,6 @@ Hash Forge supports multiple algorithms. For **password hashing**, we recommend 
    ```python
    from hash_forge import HashManager, PasswordHashPolicy
 
-   # Requires: pip install "hash-forge[argon2]"
    hash_manager = HashManager.from_policy(PasswordHashPolicy.recommended())
    ```
 
@@ -96,7 +93,6 @@ from hash_forge import HashManager
 from fastapi import FastAPI
 
 app = FastAPI()
-# Requires: pip install "hash-forge[argon2]"
 hash_manager = HashManager.from_algorithms("argon2")
 
 @app.post("/register")
@@ -202,16 +198,34 @@ Hash Forge provides slow hashing by default, but you should also:
 
 ### Dependency Security
 
-Hash Forge depends on well-maintained cryptographic libraries:
-- `bcrypt` - Official BCrypt implementation
-- `argon2-cffi` - CFFI bindings to reference C implementation
-- `pycryptodome` - Maintained fork of PyCrypto
-- `blake3` - Official Blake3 implementation
+Since v4.0, hash-forge has **zero external Python runtime
+dependencies**. All cryptography lives in the native Rust core
+(`hash_forge._native`) and uses only audited crates:
 
-**Always keep dependencies updated:**
-```bash
-pip install --upgrade hash-forge[bcrypt,argon2,crypto,blake3]
-```
+- RustCrypto: `sha2`, `sha3`, `blake2`, `ripemd`, `pbkdf2`, `hmac`, `sha1`
+- Official `blake3` crate (SIMD), `argon2`, `bcrypt`, `scrypt`
+- `subtle` for constant-time comparison, `zeroize` for wiping secret
+  buffers, `getrandom` for CSPRNG salts, `rayon` for parallel batches
+
+No cryptographic primitives are implemented from scratch. CI runs
+`cargo audit`, `cargo clippy -- -D warnings` and `cargo fmt --check`
+on every pull request.
+
+**FIPS note:** the Rust crates are not FIPS-validated modules. For
+FIPS environments use `PasswordHashPolicy.fips()`, whose PBKDF2 hasher
+runs with `backend="hashlib"` and derives exclusively through OS
+OpenSSL (`hashlib.pbkdf2_hmac`), exactly as in v3.x.
+
+**Timing attacks:** use `HashManager.verify_or_dummy(secret, hashed_or_none)`
+on login endpoints so unknown users still cost a full verification
+against a precomputed dummy hash.
+
+**Peppers:** an optional application-level `pepper` (HMAC-SHA256 keying
+with a versioned `pepper_id` and `previous_peppers` for rotation) adds
+a server-side secret to password hashes. Store peppers in a KMS/HSM or
+environment secret, never in the database next to the hashes, and keep
+old pepper versions until all hashes have rotated via
+`verify_and_update()`.
 
 ### Security Audits
 
@@ -231,5 +245,5 @@ Hash Forge follows security best practices:
 
 ---
 
-**Last Updated**: June 2026
-**Hash Forge Version**: 3.2.0
+**Last Updated**: December 2026
+**Hash Forge Version**: 4.0.0

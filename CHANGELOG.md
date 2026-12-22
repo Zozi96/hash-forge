@@ -5,6 +5,22 @@ All notable changes to Hash Forge will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2026-12-22
+
+### Added
+- Native Rust core (`hash_forge._native`, PyO3 + maturin, abi3-py311) replacing all external Python dependencies: **zero external runtime dependencies** — every algorithm works with a plain `pip install hash-forge`.
+- Binary/streaming/batch APIs: `hash_bytes`/`verify_bytes`, `hash_file`/`verify_file` (chunked + mmap, rayon-parallel BLAKE3), `hash_many`/`verify_many`.
+- Bounded async concurrency pool with memory budget and backpressure (`max_concurrency`, `max_memory_mb`, `acquire_timeout`).
+- Production auth features: PHC/Passlib/Django format interop with `verify_and_update()` migration, `verify_or_dummy()`/`verify_or_dummy_async()`, rotating peppers (`pepper`, `pepper_id`, `previous_peppers`), multi-algorithm `PasswordHashPolicy.calibrate()`, and complete `inspect()` parameters for Argon2/Scrypt.
+- Benchmark suite (`benchmarks/`) and a v3 → v4 migration guide (`docs/migration-v3-to-v4.md`).
+
+### Changed
+- All hashers (BLAKE3, BLAKE2b, SHA-3, RIPEMD-160, Whirlpool, Argon2id, BCrypt, BCrypt-SHA256, Scrypt, PBKDF2) now run on audited Rust crates (RustCrypto, official `blake3`, `argon2`, `bcrypt`, `scrypt`, `pbkdf2`) with `subtle` constant-time comparison and `zeroize`d secret buffers. Wire formats are 100% backward compatible with v3.x (bidirectional test vectors).
+- Extras `argon2`, `bcrypt`, `crypto`, `blake3` are now empty no-ops so existing installs keep working.
+- `PasswordHashPolicy.fips()` explicitly selects the `hashlib` (OS OpenSSL) PBKDF2 backend.
+- Wheels are now built per platform with maturin-action (manylinux/musllinux x86_64+aarch64, macOS x86_64/arm64, Windows x64/arm64) plus sdist; CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` and `cargo audit` on every PR.
+
+
 ## [3.2.1] - 2026-12-22
 
 ### Added
