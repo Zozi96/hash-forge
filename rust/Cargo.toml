@@ -1,0 +1,21 @@
+[package]
+name = "hash-forge-native"
+version = "4.0.0"
+edition = "2021"
+license = "MIT"
+description = "Native Rust core for hash-forge (hash_forge._native)"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module", "abi3-py311"] }
+subtle = "2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

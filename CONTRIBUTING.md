@@ -377,3 +377,24 @@ Contributors will be recognized in:
 - Release notes
 
 Thank you for contributing to Hash Forge! 🎉
+
+## Rust / maturin development workflow (v4.0)
+
+Hash Forge v4 ships a native Rust core (`hash_forge._native`) built with
+PyO3 + maturin (abi3-py311). Prerequisites: a stable Rust toolchain
+(`rustup`), Python 3.11+, and `uv`.
+
+```bash
+uv sync                      # builds the native module via maturin
+uv run pytest                # full Python test suite
+uv run mypy && uv run ruff check .
+cargo fmt --manifest-path rust/Cargo.toml --check
+cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path rust/Cargo.toml
+cargo audit --file rust/Cargo.lock
+uv run maturin develop --manifest-path rust/Cargo.toml  # fast local rebuild
+uv build                     # wheel + sdist (single abi3 wheel per platform)
+```
+
+Never build in a small tmpfs: point `TMPDIR` at a directory on a large
+filesystem for local test/build runs if your `/tmp` is size-limited.
