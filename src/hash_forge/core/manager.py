@@ -18,7 +18,13 @@ logger = get_logger("manager")
 class HashManager(AsyncHashMixin):
     """Main class for managing hash operations with multiple algorithms."""
 
-    def __init__(self, *hashers: PHasher) -> None:
+    def __init__(
+        self,
+        *hashers: PHasher,
+        max_concurrency: int | None = None,
+        max_memory_mb: int | None = None,
+        acquire_timeout: float | None = None,
+    ) -> None:
         """
         Initialize the HashManager instance with one or more hashers.
 
@@ -40,6 +46,17 @@ class HashManager(AsyncHashMixin):
         self.hasher_map: dict[str, PHasher] = {hasher.algorithm: hasher for hasher in hashers}
         self.preferred_hasher: PHasher = hashers[0]
         self.policy: PasswordHashPolicy | None = None
+        # Bounded async pool configuration (ticket #43). None = v3.x
+        # behaviour (default executor, unbounded).
+        if max_concurrency is not None and max_concurrency < 1:
+            raise InvalidHasherError("max_concurrency must be positive")
+        if max_memory_mb is not None and max_memory_mb < 1:
+            raise InvalidHasherError("max_memory_mb must be positive")
+        if acquire_timeout is not None and acquire_timeout <= 0:
+            raise InvalidHasherError("acquire_timeout must be positive")
+        self.max_concurrency = max_concurrency
+        self.max_memory_mb = max_memory_mb
+        self.acquire_timeout = acquire_timeout
         logger.info(
             "HashManager initialized with %s hasher(s), preferred: %s",
             len(hashers),

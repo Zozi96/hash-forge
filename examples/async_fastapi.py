@@ -18,8 +18,19 @@ from hash_forge import HashManager
 # Initialize FastAPI app
 app = FastAPI(title="Hash Forge Auth API", version="1.0.0")
 
-# Initialize HashManager with Argon2 (recommended for web apps)
-hash_manager = HashManager.from_algorithms("argon2")
+# Initialize HashManager with Argon2 (recommended for web apps).
+# Bounded pool (ticket #43): at most 4 concurrent Argon2 executions and
+# a 256 MiB memory budget for in-flight KDFs; callers that cannot get a
+# slot within 0.25s get TimeoutError (translate to HTTP 429/503) instead
+# of queueing until the process runs out of memory.
+from hash_forge.hashers import Argon2Hasher
+
+hash_manager = HashManager(
+    Argon2Hasher(time_cost=3, memory_cost=65536),
+    max_concurrency=4,
+    max_memory_mb=256,
+    acquire_timeout=0.25,
+)
 
 # In-memory user database (use real DB in production)
 users_db: dict[str, dict] = {}
