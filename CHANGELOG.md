@@ -11,8 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for Python 3.15 (verified on CPython 3.15.3): CI matrix, package classifiers, and lint/publish workflows now include 3.15.
 
 ### Changed
-- Updated the optional `blake3` dependency from 1.0.7 to 1.0.12. blake3 1.0.7 ships no CPython 3.15 wheel and its source build fails on 3.15 (PyO3 0.26 supports Python up to 3.14); 1.0.11+ ships cp315 wheels.
-- The remaining pinned optional dependencies (`bcrypt==5.0.0`, `argon2-cffi==25.1.0`, `pycryptodome==3.23.0`) were verified unchanged on Python 3.15 — their abi3 / pure wheels install and the full test suite passes.
+- Updated all pinned optional dependencies to their latest releases, each verified with the full test suite (160 tests) on Python 3.11, 3.14 and 3.15, plus a clean-venv install check of every algorithm:
+  - `blake3` 1.0.7 → 1.0.12 — required for Python 3.15: 1.0.7 ships no CPython 3.15 wheel and its source build fails on 3.15 (PyO3 0.26 supports Python up to 3.14); 1.0.11+ ships cp315 wheels.
+  - `bcrypt` 5.0.0 → 5.1.0.
+  - `pycryptodome` 3.23.0 → 4.8.0 — major version, but hash-forge only uses `Crypto.Hash.RIPEMD160` and `Crypto.Hash.SHA512`; both verified working on 4.8.0.
+  - `argon2-cffi` stays at 25.1.0 (latest); its `argon2-cffi-bindings` transitive dependency moves 25.1.0 → 26.2.0 via the lockfile.
+- Refreshed the development lockfile (`uv lock --upgrade`): mypy 2.5.0, pytest 9.2.0, pytest-asyncio 1.5.0, ruff 0.17.8, coverage 7.18.0. Ruff and mypy strict stay clean.
 
 
 ## [3.2.0] - 2026-06-05
