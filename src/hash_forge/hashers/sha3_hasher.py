@@ -4,7 +4,7 @@ import binascii
 from typing import Any, ClassVar
 
 from hash_forge.core.base_hasher import BaseHasher, SimpleHashParser
-from hash_forge.native import constant_time_eq, digest_bytes, random_bytes
+from hash_forge.native import constant_time_eq, digest_bytes, hash_file_bytes, random_bytes
 
 
 class SHA3Hasher(BaseHasher):
@@ -57,6 +57,42 @@ class SHA3Hasher(BaseHasher):
     def _check_needs_rehash(self, parsed: dict[str, Any]) -> bool:
         """SHA-3 has no tunable cost parameters, so rehashing is never required."""
         return False
+
+
+    # --- Native binary / streaming API (ticket #41) ---
+    def hash_bytes(self, data: bytes | memoryview) -> str:
+        """Hash raw bytes/memoryview with a random salt using SHA-3."""
+        salt = binascii.hexlify(random_bytes(self.salt_length)).decode("ascii")
+        digest = digest_bytes(self._digest_name, bytes(data) + salt.encode())
+        return f"{self.algorithm}${salt}${digest.hex()}"
+
+    def verify_bytes(self, data: bytes | memoryview, _hashed_string: str, /) -> bool:
+        """Verify raw bytes against a ``sha3_*$<salt>$<hex>`` hash."""
+        parsed = self._parse_hash(_hashed_string)
+        if parsed is None or parsed["algorithm"] != self.algorithm:
+            return False
+        return self._do_verify_bytes(bytes(data), parsed)
+
+    def _do_verify_bytes(self, data: bytes, parsed: dict[str, Any]) -> bool:
+        digest = digest_bytes(self._digest_name, data + parsed["salt"].encode())
+        return constant_time_eq(str(parsed["hash"]).encode(), digest.hex().encode())
+
+    def hash_file(self, path: str) -> str:
+        """Hash a file with bounded memory; the salt is appended natively."""
+        salt = binascii.hexlify(random_bytes(self.salt_length)).decode("ascii")
+        digest = hash_file_bytes(self._digest_name, path, salt.encode())
+        return f"{self.algorithm}${salt}${digest.hex()}"
+
+    def verify_file(self, path: str, _hashed_string: str, /) -> bool:
+        """Verify a file against a ``sha3_*$<salt>$<hex>`` hash."""
+        parsed = self._parse_hash(_hashed_string)
+        if parsed is None or parsed["algorithm"] != self.algorithm:
+            return False
+        try:
+            digest = hash_file_bytes(self._digest_name, path, parsed["salt"].encode())
+        except OSError:
+            return False
+        return constant_time_eq(str(parsed["hash"]).encode(), digest.hex().encode())
 
 
 class SHA3_256Hasher(SHA3Hasher):

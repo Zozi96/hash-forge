@@ -5,6 +5,7 @@
 //! implemented from scratch in this crate.
 
 mod digests;
+mod streaming;
 
 use pyo3::prelude::*;
 
@@ -42,6 +43,36 @@ fn random_bytes(n: usize) -> PyResult<Vec<u8>> {
     digests::random_bytes_impl(n)
 }
 
+/// Hash a file from disk with bounded memory (chunked / mmap).
+#[pyfunction]
+#[allow(clippy::useless_conversion)]
+fn hash_file(algorithm: &str, path: &str, suffix: &[u8]) -> PyResult<Vec<u8>> {
+    streaming::hash_file_impl(algorithm, path, suffix)
+}
+
+/// Parallel batch digest; releases the GIL for the whole batch.
+#[pyfunction]
+#[allow(clippy::useless_conversion)]
+fn hash_many_digest(
+    py: Python<'_>,
+    algorithm: &str,
+    items: Vec<Vec<u8>>,
+) -> PyResult<Vec<Vec<u8>>> {
+    py.detach(|| streaming::hash_many_impl(algorithm, &items))
+}
+
+/// Parallel batch BLAKE2b digest; releases the GIL for the whole batch.
+#[pyfunction]
+#[allow(clippy::useless_conversion)]
+fn hash_many_blake2b(
+    py: Python<'_>,
+    items: Vec<Vec<u8>>,
+    key: &[u8],
+    digest_size: usize,
+) -> PyResult<Vec<Vec<u8>>> {
+    py.detach(|| streaming::hash_many_blake2b_impl(&items, key, digest_size))
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(native_version, m)?)?;
@@ -49,6 +80,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(digest_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(blake2b_digest, m)?)?;
     m.add_function(wrap_pyfunction!(random_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(hash_file, m)?)?;
+    m.add_function(wrap_pyfunction!(hash_many_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(hash_many_blake2b, m)?)?;
     Ok(())
 }
 

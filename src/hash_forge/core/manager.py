@@ -135,6 +135,65 @@ class HashManager(AsyncHashMixin):
         logger.warning("No hasher found to handle hash starting with: %s...", hashed_string[:20])
         return None
 
+    # --- Native binary / streaming / batch API (ticket #41) ---
+    def hash_bytes(self, data: bytes | memoryview) -> str:
+        """Hash raw bytes with the preferred hasher (no text encoding)."""
+        if self.policy is not None:
+            self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
+        method = getattr(self.preferred_hasher, "hash_bytes", None)
+        if method is None:
+            raise TypeError(f"Hasher {self.preferred_hasher.algorithm} does not support hash_bytes")
+        return str(method(data))
+
+    def verify_bytes(self, data: bytes | memoryview, hashed_string: str) -> bool:
+        """Verify raw bytes against a hash produced by :meth:`hash_bytes`."""
+        hasher = self._get_hasher_by_hash(hashed_string)
+        if hasher is None:
+            return False
+        method = getattr(hasher, "verify_bytes", None)
+        if method is None:
+            return False
+        return bool(method(data, hashed_string))
+
+    def hash_file(self, path: str) -> str:
+        """Hash a file with bounded memory using the preferred hasher."""
+        if self.policy is not None:
+            self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
+        method = getattr(self.preferred_hasher, "hash_file", None)
+        if method is None:
+            raise TypeError(f"Hasher {self.preferred_hasher.algorithm} does not support hash_file")
+        return str(method(path))
+
+    def verify_file(self, path: str, hashed_string: str) -> bool:
+        """Verify a file against a hash produced by :meth:`hash_file`."""
+        hasher = self._get_hasher_by_hash(hashed_string)
+        if hasher is None:
+            return False
+        method = getattr(hasher, "verify_file", None)
+        if method is None:
+            return False
+        return bool(method(path, hashed_string))
+
+    def hash_many(self, items: list[str | bytes]) -> list[str]:
+        """Hash many items; digest hashers use one native parallel batch call."""
+        if self.policy is not None:
+            self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
+        batch = getattr(self.preferred_hasher, "hash_many_bytes", None)
+        if batch is not None:
+            byte_items = [item if isinstance(item, bytes) else item.encode() for item in items]
+            return [str(result) for result in batch(byte_items)]
+        return [self.hash(item.decode() if isinstance(item, bytes) else item) for item in items]
+
+    def verify_many(self, pairs: list[tuple[str | bytes, str]]) -> list[bool]:
+        """Verify many (data, hash) pairs in order."""
+        results: list[bool] = []
+        for data, hashed in pairs:
+            if isinstance(data, bytes):
+                results.append(self.verify_bytes(data, hashed))
+            else:
+                results.append(self.verify(data, hashed))
+        return results
+
     @classmethod
     def from_algorithms(cls, *algorithms: AlgorithmType, **kwargs: Any) -> "HashManager":
         """
