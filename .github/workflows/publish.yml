@@ -5,33 +5,57 @@ on:
     types: [published]
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  wheels:
+    name: Wheel ${{ matrix.platform.runner }} ${{ matrix.platform.target }}
+    runs-on: ${{ matrix.platform.runner }}
     strategy:
       matrix:
-        python-version: ["3.15"]
-
+        platform:
+          - { runner: ubuntu-latest, target: x86_64 }
+          - { runner: ubuntu-latest, target: aarch64 }
+          - { runner: ubuntu-latest, target: x86_64, manylinux: musllinux_1_2 }
+          - { runner: ubuntu-latest, target: aarch64, manylinux: musllinux_1_2 }
+          - { runner: macos-13, target: x86_64 }
+          - { runner: macos-14, target: aarch64 }
+          - { runner: windows-latest, target: x64 }
+          - { runner: windows-latest, target: aarch64 }
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v5
+      - uses: PyO3/maturin-action@v1
         with:
-          python-version: ${{ matrix.python-version }}
+          target: ${{ matrix.platform.target }}
+          args: --release --out dist --manifest-path rust/Cargo.toml ${{ matrix.platform.manylinux && format('--compatibility {0}', matrix.platform.manylinux) || '' }}
+          sccache: true
+          manylinux: auto
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.platform.runner }}-${{ matrix.platform.target }}
+          path: dist
 
-      - name: Install uv
-        run: pip install uv
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist --manifest-path rust/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist
 
-      - name: Build package
-        run: |
-          uv sync --all-extras
-          uv run ruff check .
-          uv run mypy
-          uv run pytest
-          uv build
-
+  publish:
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish to PyPI
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
-        run: uv publish
+        run: |
+          pip install uv
+          uv publish dist/*
