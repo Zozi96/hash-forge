@@ -208,8 +208,8 @@ dependencies**. All cryptography lives in the native Rust core
   buffers, `getrandom` for CSPRNG salts, `rayon` for parallel batches
 
 No cryptographic primitives are implemented from scratch. CI runs
-`cargo audit`, `cargo clippy -- -D warnings` and `cargo fmt --check`
-on every pull request.
+`cargo audit`, `cargo deny`, `cargo clippy -- -D warnings` and
+`cargo fmt --check` on every pull request.
 
 **FIPS note:** the Rust crates are not FIPS-validated modules. For
 FIPS environments use `PasswordHashPolicy.fips()`, whose PBKDF2 hasher
@@ -220,12 +220,18 @@ OpenSSL (`hashlib.pbkdf2_hmac`), exactly as in v3.x.
 on login endpoints so unknown users still cost a full verification
 against a precomputed dummy hash.
 
-**Peppers:** an optional application-level `pepper` (HMAC-SHA256 keying
-with a versioned `pepper_id` and `previous_peppers` for rotation) adds
-a server-side secret to password hashes. Store peppers in a KMS/HSM or
-environment secret, never in the database next to the hashes, and keep
-old pepper versions until all hashes have rotated via
-`verify_and_update()`.
+**Peppers & Zeroization:** an optional application-level `pepper`
+(HMAC-SHA256 keying with a versioned `pepper_id` and `previous_peppers`
+for rotation) adds a server-side secret to password hashes. Both
+`PepperRing` and `Blake2Key` are stored in Rust `Zeroizing<Vec<u8>>`
+containers and wiped deterministically on `Drop` or `.close()` (e.g.
+via `with HashManager(...) as mgr:`). Note the CPython boundary:
+immutable `str`/`bytes` passed by callers cannot be erased in place by
+Rust, and reading the `v4.x` compatibility properties (`manager.pepper`,
+`manager.previous_peppers`, `blake2.key`) creates copies on the Python
+heap. Store peppers in a KMS/HSM or environment secret, never in the
+database next to the hashes, and keep old pepper versions until all
+hashes have rotated via `verify_and_update()`.
 
 ### Security Audits
 

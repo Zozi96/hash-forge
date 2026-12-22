@@ -9,6 +9,8 @@ use zeroize::Zeroizing;
 use crate::domain::error::CoreError;
 use crate::domain::{digests, formats, interop, kdf, streaming};
 
+mod secrets;
+
 const DETACH_THRESHOLD_BYTES: usize = 16 * 1024;
 
 impl From<CoreError> for PyErr {
@@ -573,6 +575,8 @@ pub fn register_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scrypt_verify, m)?)?;
     m.add_function(wrap_pyfunction!(scrypt_needs_rehash, m)?)?;
     m.add_function(wrap_pyfunction!(estimate_hash_memory_mb, m)?)?;
+    m.add_class::<secrets::NativePepperRing>()?;
+    m.add_class::<secrets::NativeBlake2Key>()?;
     Ok(())
 }
 

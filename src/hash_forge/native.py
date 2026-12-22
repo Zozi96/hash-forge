@@ -276,3 +276,9 @@ def scrypt_needs_rehash(
 def estimate_hash_memory_mb(hashed: str) -> float | None:
     """Estimate peak MiB needed to verify a stored native or foreign hash string."""
     return _native.estimate_hash_memory_mb(hashed)
+
+
+# --- Zeroizing secret containers (ticket #53) ---
+
+NativePepperRing = _native.NativePepperRing
+NativeBlake2Key = _native.NativeBlake2Key
