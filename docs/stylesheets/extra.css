@@ -70,6 +70,62 @@
   color: var(--hf-amber-bright);
 }
 
+/* Reactivity: instant navigation swaps pages client-side (no reload);
+   these CSS-only animations/transitions make that feel alive.
+   Palette stays slate + amber; everything is disabled for
+   prefers-reduced-motion users. */
+@keyframes hf-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  .md-content__inner {
+    animation: hf-fade-up 0.28s ease-out;
+  }
+  .forge-hero {
+    animation: hf-fade-up 0.4s ease-out;
+  }
+  .md-typeset a,
+  .md-nav__link,
+  .md-tabs__link,
+  .md-header__button,
+  .forge-badge {
+    transition: color 0.15s ease, background-color 0.15s ease,
+      transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .forge-badge:hover {
+    background: rgba(245, 158, 11, 0.15);
+    transform: translateY(-1px);
+  }
+  .forge-changelog-card {
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+  .forge-changelog-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgba(217, 119, 6, 0.18);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 /* Changelog card on the home page. */
 .forge-changelog-card {
   margin: 1.2rem 0 2rem;

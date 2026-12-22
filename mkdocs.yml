@@ -31,6 +31,9 @@ theme:
         name: Switch to light mode
   features:
     - navigation.tabs
+    - navigation.instant
+    - navigation.instant.progress
+    - navigation.instant.prefetch
     - navigation.sections
     - navigation.top
     - navigation.footer
