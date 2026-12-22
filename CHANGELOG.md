@@ -5,6 +5,16 @@ All notable changes to Hash Forge will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.1] - 2026-12-22
+
+### Added
+- Support for Python 3.15 (verified on CPython 3.15.3): CI matrix, package classifiers, and lint/publish workflows now include 3.15.
+
+### Changed
+- Updated the optional `blake3` dependency from 1.0.7 to 1.0.12. blake3 1.0.7 ships no CPython 3.15 wheel and its source build fails on 3.15 (PyO3 0.26 supports Python up to 3.14); 1.0.11+ ships cp315 wheels.
+- The remaining pinned optional dependencies (`bcrypt==5.0.0`, `argon2-cffi==25.1.0`, `pycryptodome==3.23.0`) were verified unchanged on Python 3.15 — their abi3 / pure wheels install and the full test suite passes.
+
+
 ## [3.2.0] - 2026-06-05
 
 ### Added
