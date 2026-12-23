@@ -210,3 +210,54 @@ def test_subclassed_and_monkeypatched_kdf_batch_falls_back(monkeypatch: pytest.M
     assert mp_hash_calls == 2
     assert mp_mgr.verify_many([("m1", mp_hashes[0]), ("wrong", mp_hashes[1])]) == [True, False]
     assert mp_verify_calls == 2
+
+
+def test_peppered_hash_bytes_verify_bytes_and_mixed_verify_many_fallback() -> None:
+    from hash_forge.hashers import Blake3Hasher
+
+    old_kdf = HashManager(PBKDF2Sha256Hasher(), pepper=b"p0", pepper_id="v0")
+    old_hash = old_kdf.hash_bytes(b"secret")
+    assert old_hash.endswith("$pepper:v0")
+    unpeppered_hash = PBKDF2Sha256Hasher().hash_bytes(b"secret")
+
+    with HashManager(
+        PBKDF2Sha256Hasher(),
+        pepper=b"p1",
+        pepper_id="v1",
+        previous_peppers={"v0": b"p0"},
+    ) as mgr:
+        cur_bytes = mgr.hash_bytes(b"secret")
+        cur_mv = mgr.hash_bytes(memoryview(b"secret"))
+        assert cur_bytes.endswith("$pepper:v1")
+        assert cur_mv.endswith("$pepper:v1")
+        assert mgr.verify_bytes(b"secret", cur_bytes) is True
+        assert mgr.verify("secret", cur_bytes) is True
+        assert mgr.verify_bytes(b"secret", cur_mv) is True
+        assert mgr.verify_bytes(b"secret", old_hash) is True
+        assert mgr.verify_bytes(b"secret", unpeppered_hash) is True
+        assert mgr.verify_bytes(b"wrong", cur_bytes) is False
+
+        bhs = mgr.hash_many(["a", b"b", "c"])
+        # Malformed entry forces sequential fallback across verify() and verify_bytes().
+        assert mgr.verify_many([("a", bhs[0]), (b"b", bhs[1]), ("x", bhs[2]), ("a", "bad")]) == [
+            True,
+            True,
+            False,
+            False,
+        ]
+
+    with pytest.raises(ValueError, match="closed"):
+        mgr.hash_bytes(b"secret")
+    assert mgr.verify_bytes(b"secret", cur_bytes) is False
+
+    # Same contract for fast digest hashers with rotating pepper.
+    with HashManager(Blake3Hasher(), pepper=b"dp", pepper_id="d1") as dmgr:
+        dhs = dmgr.hash_many(["a", b"b", "c"])
+        assert dmgr.verify_bytes(b"b", dhs[1]) is True
+        assert dmgr.verify_many([("a", dhs[0]), (b"b", dhs[1]), ("x", dhs[2]), ("a", "bad")]) == [
+            True,
+            True,
+            False,
+            False,
+        ]
+

@@ -444,20 +444,37 @@ class HashManager(AsyncHashMixin):
     # --- Native binary / streaming / batch API (ticket #41) ---
     def hash_bytes(self, data: bytes | memoryview) -> str:
         """Hash raw bytes with the preferred hasher (no text encoding)."""
-        if self.policy is not None:
-            self.policy.validate_for_hashing(self.preferred_hasher.algorithm)
+        self._validate_hash_allowed()
         method = getattr(self.preferred_hasher, "hash_bytes", None)
         if method is None:
             raise TypeError(f"Hasher {self.preferred_hasher.algorithm} does not support hash_bytes")
+
+        def _run() -> str:
+            if self._pepper_ring is not None and self._pepper_ring.has_pepper:
+                raw = bytes(data) if isinstance(data, memoryview) else data
+                peppered = self._pepper_ring.apply_current(raw).encode("ascii")
+                return f"{method(peppered)}$pepper:{self.pepper_id}"
+            return str(method(data))
+
         permit = self._acquire_sync()
         if permit is None:
-            return str(method(data))
+            return _run()
         with permit:
-            return str(method(data))
+            return _run()
 
     def verify_bytes(self, data: bytes | memoryview, hashed_string: str) -> bool:
         """Verify raw bytes against a hash produced by :meth:`hash_bytes`."""
-        hasher = self._get_hasher_by_hash(hashed_string)
+        base_hash, stored_pepper_id = self._split_pepper_suffix(hashed_string)
+        candidate: bytes | memoryview = data
+        if stored_pepper_id is not None:
+            if self._pepper_ring is None or self._pepper_ring.is_closed:
+                return False
+            raw = bytes(data) if isinstance(data, memoryview) else data
+            peppered = self._pepper_ring.apply_for(stored_pepper_id, raw)
+            if peppered is None:
+                return False
+            candidate = peppered.encode("ascii")
+        hasher = self._get_hasher_by_hash(base_hash)
         if hasher is None:
             return False
         if self.policy is not None:
@@ -471,9 +488,9 @@ class HashManager(AsyncHashMixin):
             return False
         permit = self._acquire_sync(hashed_string)
         if permit is None:
-            return bool(method(data, hashed_string))
+            return bool(method(candidate, base_hash))
         with permit:
-            return bool(method(data, hashed_string))
+            return bool(method(candidate, base_hash))
 
     def hash_file(self, path: str | os.PathLike[str]) -> str:
         """Hash a file with bounded memory using the preferred hasher."""
