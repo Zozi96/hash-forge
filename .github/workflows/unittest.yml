@@ -46,8 +46,7 @@ jobs:
           /tmp/hash-forge-smoke/bin/pip install dist/*.whl
           /tmp/hash-forge-smoke/bin/python -c "
           from hash_forge import HashManager, _native
-          from hash_forge.native import native_available
-          assert native_available(), 'native extension not loaded'
+          assert _native.native_version().startswith('5.'), 'expected native core v5.x'
           assert isinstance(_native.digest_bytes('blake3', b'smoke'), bytes), 'expected real bytes'
           for alg in ('argon2', 'bcrypt', 'scrypt', 'pbkdf2_sha256', 'blake3'):
               mgr = HashManager.from_algorithms(alg)

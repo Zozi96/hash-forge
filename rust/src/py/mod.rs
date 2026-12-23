@@ -597,8 +597,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_is_v4() {
-        assert!(native_version().starts_with("4."));
+    fn version_is_v5() {
+        assert!(native_version().starts_with("5."));
     }
 
     #[test]

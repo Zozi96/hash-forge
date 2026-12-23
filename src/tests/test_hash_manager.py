@@ -8,7 +8,6 @@ from hash_forge.hashers import (
     PBKDF2Sha256Hasher,
     Ripemd160Hasher,
     ScryptHasher,
-    WhirlpoolHasher,
 )
 
 
@@ -30,7 +29,6 @@ def hash_manager_instance() -> HashManager:
         ScryptHasher(),
         Ripemd160Hasher(),
         Blake2Hasher("MySecretKey"),
-        WhirlpoolHasher(allow_legacy_hashing=True),
     )
 
 

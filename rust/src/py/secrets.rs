@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
-use pyo3::types::{PyBytes, PyDict};
+use pyo3::types::PyBytes;
 use zeroize::Zeroizing;
 
 use crate::domain::secrets::{Blake2Key, PepperRing};
@@ -214,20 +214,6 @@ impl NativePepperRing {
         self.inner.write().map_err(|_| lock_err())?.clear();
         Ok(())
     }
-
-    fn pepper_bytes<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyBytes>>> {
-        let guard = self.inner.read().map_err(|_| lock_err())?;
-        Ok(guard.current_bytes_copy().map(|b| PyBytes::new(py, &b)))
-    }
-
-    fn previous_peppers_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let guard = self.inner.read().map_err(|_| lock_err())?;
-        let dict = PyDict::new(py);
-        for (k, v) in guard.previous_bytes_copy() {
-            dict.set_item(k, PyBytes::new(py, &v))?;
-        }
-        Ok(dict)
-    }
 }
 
 /// Rust-owned BLAKE2b key backed by `Zeroizing<Vec<u8>>`.
@@ -249,6 +235,16 @@ impl NativeBlake2Key {
     #[getter]
     fn is_closed(&self) -> PyResult<bool> {
         Ok(self.inner.read().map_err(|_| lock_err())?.is_closed())
+    }
+
+    #[getter]
+    fn has_key(&self) -> PyResult<bool> {
+        Ok(self.inner.read().map_err(|_| lock_err())?.has_key())
+    }
+
+    #[getter]
+    fn key_len(&self) -> PyResult<usize> {
+        Ok(self.inner.read().map_err(|_| lock_err())?.key_len())
     }
 
     fn digest<'py>(
@@ -315,10 +311,5 @@ impl NativeBlake2Key {
     fn close(&self) -> PyResult<()> {
         self.inner.write().map_err(|_| lock_err())?.clear();
         Ok(())
-    }
-
-    fn key_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        let guard = self.inner.read().map_err(|_| lock_err())?;
-        Ok(PyBytes::new(py, &guard.key_bytes_copy()))
     }
 }

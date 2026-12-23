@@ -100,7 +100,6 @@ def register_default_hashers() -> None:
         ("hash_forge.hashers.scrypt_hasher", ["ScryptHasher"]),
         ("hash_forge.hashers.blake2_hasher", ["Blake2Hasher"]),
         ("hash_forge.hashers.blake3_hasher", ["Blake3Hasher"]),
-        ("hash_forge.hashers.whirlpool_hasher", ["WhirlpoolHasher"]),
         ("hash_forge.hashers.ripemd160_hasher", ["Ripemd160Hasher"]),
         ("hash_forge.hashers.sha3_hasher", ["SHA3_256Hasher", "SHA3_512Hasher"]),
     ]
@@ -112,11 +111,6 @@ def register_default_hashers() -> None:
             # Auto-register using the hasher's algorithm attribute
             if hasattr(hasher_class, "algorithm"):
                 HasherFactory.register_class(hasher_class.algorithm, hasher_class)
-
-    if "blake2" in HasherFactory._registry:
-        HasherFactory.register_alias("blake2b", "blake2")
-    if "ripemd160" in HasherFactory._registry:
-        HasherFactory.register_alias("RIPEMD-160", "ripemd160")
 
 
 # Register default hashers on import

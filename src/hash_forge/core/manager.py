@@ -126,20 +126,6 @@ class HashManager(AsyncHashMixin):
             return frozenset()
         return frozenset(self._pepper_ring.previous_pepper_ids)
 
-    @property
-    def pepper(self) -> bytes | None:
-        """Active pepper bytes (v4.x compatibility copy; prefer ``has_pepper`` / ``close()``)."""
-        if self._pepper_ring is None:
-            return None
-        return self._pepper_ring.pepper_bytes()
-
-    @property
-    def previous_peppers(self) -> dict[str, bytes]:
-        """Previous pepper bytes (v4.x compatibility copy; prefer ``previous_pepper_ids``)."""
-        if self._pepper_ring is None:
-            return {}
-        return self._pepper_ring.previous_peppers_bytes()
-
     def close(self) -> None:
         """Shut down the executor pool and deterministically wipe stored peppers."""
         super().close()
@@ -266,14 +252,6 @@ class HashManager(AsyncHashMixin):
         if separator and base:
             return base, pepper_id
         return hashed_string, None
-
-    def _pepper_for(self, pepper_id: str | None) -> bytes | None:
-        """Return the pepper bytes for a stored pepper id, if known."""
-        if pepper_id is None or self._pepper_ring is None:
-            return None
-        if self._pepper_ring.has_pepper and pepper_id == self.pepper_id:
-            return self._pepper_ring.pepper_bytes()
-        return self._pepper_ring.previous_peppers_bytes().get(pepper_id)
 
     def _argon2_verify_caps(self) -> tuple[int, int, int]:
         hasher = self.hasher_map.get("argon2")

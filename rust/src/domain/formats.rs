@@ -157,7 +157,7 @@ pub fn parse_builtin_hash(hashed: &str) -> Option<BuiltinHashInfo> {
             info.hash = Some(parts[2].to_string());
             Some(info)
         }
-        alg @ ("blake3" | "ripemd160" | "RIPEMD-160" | "whirlpool") => {
+        alg @ ("blake3" | "ripemd160" | "RIPEMD-160") => {
             if parts.len() != 2 {
                 return None;
             }
@@ -376,7 +376,6 @@ pub fn estimate_hash_memory_mb(hashed: &str) -> Option<f64> {
         || base.starts_with("sha3_512$")
         || base.starts_with("ripemd160$")
         || base.starts_with("RIPEMD-160$")
-        || base.starts_with("whirlpool$")
     {
         return Some(1.0);
     }

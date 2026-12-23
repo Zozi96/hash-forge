@@ -38,7 +38,6 @@ _DEFAULT_SALT_LEN = 16
 
 class Argon2Hasher(PHasher):
     algorithm: ClassVar[str] = "argon2"
-    library_module: ClassVar[str | None] = None
 
     def __init__(
         self,

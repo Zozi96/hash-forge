@@ -18,7 +18,6 @@ class BaseHasher(PHasher):
     """
 
     algorithm: ClassVar[str]
-    library_module: ClassVar[str | None] = None
 
     def hash(self, _string: str, /) -> str:
         """Hash a string using the specific algorithm.

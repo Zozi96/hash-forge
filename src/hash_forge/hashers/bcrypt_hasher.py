@@ -21,7 +21,6 @@ _DEFAULT_SHA256_DIGEST: Callable[[bytes], Any] = cast(Callable[[bytes], Any], ha
 
 class BCryptSha256Hasher(BaseHasher):
     algorithm: ClassVar[str] = 'bcrypt_sha256'
-    library_module: ClassVar[str | None] = None
     digest: Callable[[bytes], Any] | None = _DEFAULT_SHA256_DIGEST
 
     def __init__(self, rounds: int = DEFAULT_BCRYPT_ROUNDS) -> None:

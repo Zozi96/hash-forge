@@ -50,8 +50,6 @@ the public API — import it from `hash_forge` directly.
 
 ::: hash_forge.hashers.Ripemd160Hasher
 
-::: hash_forge.hashers.WhirlpoolHasher
-
 ## Configuration
 
 ::: hash_forge.config.HashForgeConfig

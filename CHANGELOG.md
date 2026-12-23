@@ -5,6 +5,23 @@ All notable changes to Hash Forge will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.0.0] - 2026-12-23
+
+### Breaking Changes
+- Removed empty no-op extras (`bcrypt`, `argon2`, `crypto`, `blake3`) from `pyproject.toml`; only `docs` remains.
+- Removed `NATIVE_AVAILABLE` and `native_available()` from `hash_forge.native` (the native extension `hash_forge._native` is unconditionally required).
+- Removed deprecated loader/attribute APIs: `EXTRA_BY_MODULE`, `PHasher.library_module`, `PHasher.load_library()`, and `PBKDF2Sha*Hasher.digest`.
+- Removed deprecated `WhirlpoolHasher` (SHA-512 legacy) and legacy factory/policy aliases (`"blake2b"`, `"RIPEMD-160"`). Existing stored `blake2b$...` and `RIPEMD-160$...` hashes still verify via `Blake2Hasher` / `Ripemd160Hasher` and flag `needs_rehash() == True`.
+- Strictly encapsulated secrets inside Rust `Zeroizing<Vec<u8>>` containers: removed `HashManager.pepper`, `HashManager.previous_peppers`, `HashManager._pepper_for`, `NativePepperRing.pepper_bytes()`, `NativePepperRing.previous_peppers_bytes()`, `Blake2Hasher.key` (getter/setter), and `NativeBlake2Key.key_bytes()`. Use metadata-only properties (`has_pepper`, `pepper_id`, `previous_pepper_ids`, `Blake2Hasher.has_key`, `Blake2Hasher.key_len`) and `Blake2Hasher.rotate_key()`. See `docs/migration-v4-to-v5.md`.
+
+### Added
+- Pure-Rust domain layer (`rust/src/domain/`, zero `pyo3` imports) with `CoreError`, native wire-format parsing/validation, and zero-regex PHC/Passlib/Django interop (`base64ct`).
+- Atomic `bcrypt_sha256` and HMAC-SHA256 peppering in Rust, PBKDF2-SHA512 interop in Rust, `cargo-deny` supply-chain enforcement in CI, and CSPRNG/constant-time unification on `hash_forge._native` (keeping `PasswordHashPolicy.fips()` on OS OpenSSL `hashlib.pbkdf2_hmac`).
+- `Zeroizing<Vec<u8>>` secret containers (`PepperRing`, `Blake2Key`) with deterministic `Drop`/`.close()` and fail-closed hashing after closing a peppered `HashManager`.
+- Unified Rust `ResourceLimiter` (`max_concurrency`, `max_memory_mb`, `acquire_timeout`) shared across sync multi-threaded callers, `asyncio` tasks (non-blocking wakeups outside the Rust mutex), and multiple event loops.
+- `ResourceLimiter`-bounded parallel `rayon` KDF batching (`hash_many`/`verify_many`) for all six built-in password KDFs with cooperative cancellation and rotating pepper support (FIPS PBKDF2 stays strictly sequential on `hashlib.pbkdf2_hmac`).
+- Updated benchmarks (`benchmarks/README.md`) and v4 → v5 migration guide (`docs/migration-v4-to-v5.md`), recording the decision to retain the single Rust crate (`rust/src/domain/` + `rust/src/py/`).
+
 ## [4.0.0] - 2026-12-22
 
 ### Added

@@ -10,7 +10,7 @@ dependencies**.
 and the rest are already there.
 
 <div class="forge-badges">
-<span class="forge-badge">v4.0.0</span>
+<span class="forge-badge">v5.0.0</span>
 <span class="forge-badge">Python 3.11+</span>
 <span class="forge-badge">Rust core · PyO3 / maturin</span>
 <span class="forge-badge">Zero runtime dependencies</span>
@@ -71,11 +71,12 @@ if ok and new_hash is not None:
 | Migrate a Passlib / Django user base | [Migrating from Passlib](migration-passlib.md) |
 | Look up a class or method | [API reference](api.md) |
 | Upgrade from v3.x | [Migration v3 → v4](migration-v3-to-v4.md) |
+| Upgrade from v4.x | [Migration v4 → v5](migration-v4-to-v5.md) |
 | See what changed in each release | [Changelog](changelog.md) |
 
 <div class="forge-changelog-card" markdown>
 
 **📋 [Changelog](changelog.md)** — every release, documented: what was
-added, changed or fixed in v4.0.0, v3.2.1 and all earlier versions.
+added, changed or fixed in v5.0.0, v4.0.0, v3.2.1 and all earlier versions.
 
 </div>

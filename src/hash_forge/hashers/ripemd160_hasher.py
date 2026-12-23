@@ -14,8 +14,6 @@ from hash_forge.native import (
 class Ripemd160Hasher(PHasher):
     algorithm: ClassVar[str] = "ripemd160"
     legacy_algorithm: ClassVar[str] = "RIPEMD-160"
-    # Deprecated in v4.1 (will be removed in v5.0): backed by hash_forge._native.
-    library_module: ClassVar[str] = "Crypto.Hash.RIPEMD160"
 
     def __init__(self) -> None:
         """Initialize the RIPEMD-160 hasher (native Rust core)."""

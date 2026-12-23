@@ -94,25 +94,6 @@ impl PepperRing {
         self.closed
     }
 
-    /// Return a copy of the active pepper (v4.x compatibility property only).
-    pub fn current_bytes_copy(&self) -> Option<Vec<u8>> {
-        if self.closed {
-            return None;
-        }
-        self.current.as_ref().map(|z| z.as_slice().to_vec())
-    }
-
-    /// Return a copy of previous peppers (v4.x compatibility property only).
-    pub fn previous_bytes_copy(&self) -> HashMap<String, Vec<u8>> {
-        if self.closed {
-            return HashMap::new();
-        }
-        self.previous
-            .iter()
-            .map(|(k, v)| (k.clone(), v.as_slice().to_vec()))
-            .collect()
-    }
-
     /// Compute HMAC-SHA256 hex using the active pepper.
     pub fn apply_current(&self, data: &[u8]) -> CoreResult<Zeroizing<String>> {
         self.ensure_open()?;
@@ -283,12 +264,18 @@ impl Blake2Key {
         self.closed
     }
 
-    /// Return a copy of the key bytes (v4.x compatibility property only).
-    pub fn key_bytes_copy(&self) -> Vec<u8> {
+    /// Return whether a non-empty, unclosed key is configured.
+    pub fn has_key(&self) -> bool {
+        !self.closed && !self.key.is_empty()
+    }
+
+    /// Return the configured key length in bytes (0 once closed).
+    pub fn key_len(&self) -> usize {
         if self.closed {
-            return Vec::new();
+            0
+        } else {
+            self.key.len()
         }
-        self.key.as_slice().to_vec()
     }
 
     pub fn digest(&self, data: &[u8], digest_size: usize) -> CoreResult<Vec<u8>> {
@@ -410,6 +397,8 @@ mod tests {
     fn blake2_key_validation_and_clear() {
         assert!(Blake2Key::new(vec![0u8; 65]).is_err());
         let mut key = Blake2Key::new(b"secret".to_vec()).unwrap();
+        assert!(key.has_key());
+        assert_eq!(key.key_len(), 6);
         let d = key.digest(b"abc", 32).unwrap();
         assert_eq!(d, blake2b_digest_impl(b"abc", b"secret", 32).unwrap());
         let batch = key.hash_many(&[b"a".to_vec(), b"b".to_vec()], 32).unwrap();
@@ -422,6 +411,8 @@ mod tests {
 
         key.clear();
         assert!(key.is_closed());
+        assert!(!key.has_key());
+        assert_eq!(key.key_len(), 0);
         assert!(key.digest(b"abc", 32).is_err());
     }
 }

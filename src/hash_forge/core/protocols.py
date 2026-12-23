@@ -1,17 +1,5 @@
-import importlib
 from abc import abstractmethod
-from types import ModuleType
 from typing import ClassVar, Protocol
-from warnings import warn
-
-# Deprecated in v4.1 (will be removed in v5.0): all built-in algorithms use hash_forge._native.
-EXTRA_BY_MODULE: dict[str, str] = {
-    "argon2": "argon2",
-    "bcrypt": "bcrypt",
-    "blake3": "blake3",
-    "Crypto.Hash.RIPEMD160": "crypto",
-    "Crypto.Hash.SHA512": "crypto",
-}
 
 
 def get_algorithm_token(hashed_string: str) -> str | None:
@@ -24,8 +12,6 @@ def get_algorithm_token(hashed_string: str) -> str | None:
 
 class PHasher(Protocol):
     algorithm: ClassVar[str]
-    # Deprecated in v4.1 (will be removed in v5.0): built-in hashers use hash_forge._native.
-    library_module: ClassVar[str | None] = None
 
     def can_handle(self, hashed_string: str) -> bool:
         """
@@ -87,35 +73,3 @@ class PHasher(Protocol):
             NotImplementedError: This method should be implemented by subclasses.
         """
         raise NotImplementedError
-
-    def load_library(self, name: str) -> ModuleType:
-        """
-        Loads a library module by its name.
-
-        This function attempts to import a module specified by the `name` parameter.
-        If the module is not found, it raises an ImportError with a message indicating
-        the required third-party library to install.
-
-        Args:
-            name (str): The name of the module to import.
-
-        Returns:
-            ModuleType: The imported module.
-
-        Raises:
-            ImportError: If the module cannot be imported, with a message suggesting
-                        the required third-party library to install.
-        """
-        warn(
-            "PHasher.load_library() is deprecated and will be removed in hash-forge v5.0; "
-            "all built-in algorithms now use hash_forge._native.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        try:
-            return importlib.import_module(name=name)
-        except ImportError:
-            extra = EXTRA_BY_MODULE.get(name, name)
-            raise ImportError(
-                f"{name} is not installed. Please install hash-forge[{extra}] to use this hasher."
-            ) from None

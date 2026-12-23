@@ -13,18 +13,14 @@ from hash_forge.types import AlgorithmType
 AlgorithmCategory = Literal["password", "legacy", "digest", "deprecated"]
 
 PASSWORD_ALGORITHMS: frozenset[str] = frozenset({"argon2", "bcrypt", "bcrypt_sha256", "pbkdf2_sha256", "scrypt"})
-LEGACY_ALGORITHMS: frozenset[str] = frozenset({"pbkdf2_sha1", "ripemd160", "RIPEMD-160"})
-DIGEST_ALGORITHMS: frozenset[str] = frozenset({"blake2", "blake2b", "blake3", "sha3_256", "sha3_512"})
-DEPRECATED_ALGORITHMS: frozenset[str] = frozenset({"whirlpool"})
+LEGACY_ALGORITHMS: frozenset[str] = frozenset({"pbkdf2_sha1", "ripemd160"})
+DIGEST_ALGORITHMS: frozenset[str] = frozenset({"blake2", "blake3", "sha3_256", "sha3_512"})
+DEPRECATED_ALGORITHMS: frozenset[str] = frozenset()
 
 
 def canonical_algorithm(algorithm: str) -> str:
     """Return the canonical public algorithm identifier."""
-    aliases = {
-        "blake2b": "blake2",
-        "RIPEMD-160": "ripemd160",
-    }
-    return aliases.get(algorithm, algorithm)
+    return algorithm
 
 
 def classify_algorithm(algorithm: str) -> AlgorithmCategory:
