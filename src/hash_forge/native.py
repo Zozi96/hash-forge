@@ -282,3 +282,19 @@ def estimate_hash_memory_mb(hashed: str) -> float | None:
 
 NativePepperRing = _native.NativePepperRing
 NativeBlake2Key = _native.NativeBlake2Key
+
+# --- Unified resource limiter (ticket #54) ---
+
+NativeResourceLimiter = _native.NativeResourceLimiter
+NativeBudgetPermit = _native.NativeBudgetPermit
+
+# --- Parallel rayon KDF batching (ticket #55) ---
+
+hash_many_argon2 = _native.hash_many_argon2
+verify_many_argon2 = _native.verify_many_argon2
+hash_many_bcrypt = _native.hash_many_bcrypt
+verify_many_bcrypt = _native.verify_many_bcrypt
+hash_many_scrypt = _native.hash_many_scrypt
+verify_many_scrypt = _native.verify_many_scrypt
+hash_many_pbkdf2 = _native.hash_many_pbkdf2
+verify_many_pbkdf2 = _native.verify_many_pbkdf2

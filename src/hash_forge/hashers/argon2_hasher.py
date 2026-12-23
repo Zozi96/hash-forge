@@ -24,7 +24,9 @@ from hash_forge.native import (
     argon2_hash,
     argon2_needs_rehash,
     argon2_verify,
+    hash_many_argon2,
     parse_builtin_hash,
+    verify_many_argon2,
 )
 
 # Historical argon2-cffi PasswordHasher defaults for a bare Argon2Hasher() call,
@@ -152,6 +154,26 @@ class Argon2Hasher(PHasher):
         return argon2_verify(
             bytes(data),
             self._to_phc(_hashed_string),
+            self.max_memory_cost,
+            self.max_time_cost,
+            self.max_parallelism,
+        )
+
+    def hash_many_bytes(self, items: list[bytes]) -> list[str]:
+        """Hash many byte strings in parallel with rayon."""
+        return hash_many_argon2(
+            items,
+            self._time_cost,
+            self._memory_cost,
+            self._parallelism,
+            self._hash_len,
+            self._salt_len,
+        )
+
+    def verify_many_bytes(self, pairs: list[tuple[bytes, str]]) -> list[bool]:
+        """Verify many (bytes, hash) pairs in parallel with rayon."""
+        return verify_many_argon2(
+            pairs,
             self.max_memory_cost,
             self.max_time_cost,
             self.max_parallelism,

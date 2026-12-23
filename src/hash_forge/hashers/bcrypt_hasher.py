@@ -11,7 +11,9 @@ from hash_forge.native import (
     bcrypt_sha256_hash,
     bcrypt_sha256_verify,
     bcrypt_verify,
+    hash_many_bcrypt,
     parse_builtin_hash,
+    verify_many_bcrypt,
 )
 
 _DEFAULT_SHA256_DIGEST: Callable[[bytes], Any] = cast(Callable[[bytes], Any], hashlib.sha256)
@@ -65,6 +67,22 @@ class BCryptSha256Hasher(BaseHasher):
         if parsed is None:
             return False
         return self._verify_raw(bytes(data), str(parsed['hashed_val']))
+
+    def hash_many_bytes(self, items: list[bytes]) -> list[str]:
+        """Hash many byte strings in parallel with rayon (sequential for custom digest subclasses)."""
+        if self.digest is None:
+            return hash_many_bcrypt(items, self.rounds, sha256_prehash=False)
+        if self.digest is _DEFAULT_SHA256_DIGEST:
+            return hash_many_bcrypt(items, self.rounds, sha256_prehash=True)
+        return [self.hash_bytes(item) for item in items]
+
+    def verify_many_bytes(self, pairs: list[tuple[bytes, str]]) -> list[bool]:
+        """Verify many (bytes, hash) pairs in parallel with rayon (sequential for custom digest subclasses)."""
+        if self.digest is None:
+            return verify_many_bcrypt(pairs, sha256_prehash=False)
+        if self.digest is _DEFAULT_SHA256_DIGEST:
+            return verify_many_bcrypt(pairs, sha256_prehash=True)
+        return [self.verify_bytes(data, hashed) for data, hashed in pairs]
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse BCrypt hash format: algorithm$version$rounds$salt_hash."""

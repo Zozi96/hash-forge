@@ -15,11 +15,13 @@ from hash_forge.config.settings import (
 from hash_forge.core.protocols import PHasher
 from hash_forge.exceptions import InvalidHasherError
 from hash_forge.native import (
+    hash_many_scrypt,
     parse_builtin_hash,
     random_bytes,
     scrypt_hash,
     scrypt_needs_rehash,
     scrypt_verify,
+    verify_many_scrypt,
 )
 
 
@@ -134,6 +136,30 @@ class ScryptHasher(PHasher):
         return scrypt_verify(
             _string.encode(),
             _hashed_string,
+            MIN_SCRYPT_N,
+            MIN_SCRYPT_R,
+            MIN_SCRYPT_P,
+            self.max_work_factor,
+            self.max_block_size,
+            self.max_parallelism,
+            self.dklen,
+        )
+
+    def hash_many_bytes(self, items: list[bytes]) -> list[str]:
+        """Hash many byte strings in parallel with rayon."""
+        return hash_many_scrypt(
+            items,
+            self.work_factor,
+            self.block_size,
+            self.parallelism,
+            self.dklen,
+            self.salt_length,
+        )
+
+    def verify_many_bytes(self, pairs: list[tuple[bytes, str]]) -> list[bool]:
+        """Verify many (bytes, hash) pairs in parallel with rayon."""
+        return verify_many_scrypt(
+            pairs,
             MIN_SCRYPT_N,
             MIN_SCRYPT_R,
             MIN_SCRYPT_P,

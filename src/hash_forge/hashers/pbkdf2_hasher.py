@@ -6,7 +6,15 @@ from typing import Any, ClassVar
 from hash_forge.config.settings import DEFAULT_PBKDF2_ITERATIONS, DEFAULT_PBKDF2_SALT_LENGTH, MIN_PBKDF2_ITERATIONS
 from hash_forge.core.base_hasher import BaseHasher
 from hash_forge.exceptions import InvalidHasherError
-from hash_forge.native import constant_time_eq, parse_builtin_hash, pbkdf2_derive, pbkdf2_derive_hashlib, random_bytes
+from hash_forge.native import (
+    constant_time_eq,
+    hash_many_pbkdf2,
+    parse_builtin_hash,
+    pbkdf2_derive,
+    pbkdf2_derive_hashlib,
+    random_bytes,
+    verify_many_pbkdf2,
+)
 
 
 class PBKDF2Sha256Hasher(BaseHasher):
@@ -62,6 +70,18 @@ class PBKDF2Sha256Hasher(BaseHasher):
             return False
         dk: bytes = self._derive(bytes(data), str(parsed['salt']).encode(), int(parsed['iterations']))
         return constant_time_eq(str(parsed['hash']).encode(), binascii.hexlify(dk))
+
+    def hash_many_bytes(self, items: list[bytes]) -> list[str]:
+        """Hash many byte strings; ``backend='hashlib'`` (FIPS) stays strictly sequential on OpenSSL."""
+        if self.backend == "hashlib":
+            return [self.hash_bytes(item) for item in items]
+        return hash_many_pbkdf2(items, self.iterations, self._digest_name, self._dklen, self.salt_length)
+
+    def verify_many_bytes(self, pairs: list[tuple[bytes, str]]) -> list[bool]:
+        """Verify many (bytes, hash) pairs; ``backend='hashlib'`` (FIPS) stays strictly sequential on OpenSSL."""
+        if self.backend == "hashlib":
+            return [self.verify_bytes(data, hashed) for data, hashed in pairs]
+        return verify_many_pbkdf2(pairs, self._digest_name, self._dklen)
 
     def _parse_hash(self, hashed_string: str) -> dict[str, Any] | None:
         """Parse PBKDF2 hash format: algorithm$iterations$salt$hash."""
