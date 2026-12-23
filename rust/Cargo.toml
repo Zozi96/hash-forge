@@ -1,6 +1,6 @@
 [package]
 name = "hash-forge-native"
-version = "5.0.0"
+version = "5.0.1"
 edition = "2021"
 license = "MIT"
 description = "Native Rust core for hash-forge (hash_forge._native)"

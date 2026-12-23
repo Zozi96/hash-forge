@@ -36,7 +36,7 @@ from hash_forge.policy import (
 from hash_forge.types import AlgorithmType
 
 # Version
-__version__ = "5.0.0"
+__version__ = "5.0.1"
 
 # Public API
 __all__ = [

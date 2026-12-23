@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="Hash Forge logo" src="docs/assets/logo.svg" width="120">
+  <img alt="Hash Forge logo" src="https://raw.githubusercontent.com/Zozi96/hash-forge/main/docs/assets/logo.svg" width="120" height="120">
 </p>
 
 # Hash Forge
@@ -82,7 +82,7 @@ auth.verify_or_dummy(password, stored_hash_or_none)     # timing-safe login
 ok, new_hash = auth.verify_and_update(password, "$2b$12$...")  # PHC/Passlib/Django migration
 ```
 
-More in [`examples/`](examples/): `basic_usage.py`, `builder_pattern.py`,
+More in [`examples/`](https://github.com/Zozi96/hash-forge/tree/main/examples): `basic_usage.py`, `builder_pattern.py`,
 `streaming_batch.py`, `passlib_migration.py`, `rotating_pepper.py`, and
 `async_fastapi.py`.
 
@@ -129,7 +129,7 @@ Every synchronous method has an async equivalent (`hash_async`,
 bounded concurrency pool instead of blocking the event loop — built for
 FastAPI-style services. See
 [Async & concurrency](https://zozi96.github.io/hash-forge/async-concurrency/)
-and [`examples/async_fastapi.py`](examples/async_fastapi.py).
+and [`examples/async_fastapi.py`](https://github.com/Zozi96/hash-forge/blob/main/examples/async_fastapi.py).
 
 ## Documentation
 
@@ -145,14 +145,14 @@ and [`examples/async_fastapi.py`](examples/async_fastapi.py).
 
 ## Contributing
 
-Contributions are welcome — see the [Contributing Guide](CONTRIBUTING.md) for
+Contributions are welcome — see the [Contributing Guide](https://github.com/Zozi96/hash-forge/blob/main/CONTRIBUTING.md) for
 development setup, tests, and pull request guidelines.
 
 ## Security
 
 For the security posture, hardening guarantees, and vulnerability reporting,
-see the [Security Policy](SECURITY.md).
+see the [Security Policy](https://github.com/Zozi96/hash-forge/blob/main/SECURITY.md).
 
 ## License
 
-MIT — see the [LICENSE](LICENSE) file for details.
+MIT — see the [LICENSE](https://github.com/Zozi96/hash-forge/blob/main/LICENSE) file for details.

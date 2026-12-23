@@ -252,4 +252,4 @@ Hash Forge follows security best practices:
 ---
 
 **Last Updated**: December 2026
-**Hash Forge Version**: 5.0.0
+**Hash Forge Version**: 5.0.1
