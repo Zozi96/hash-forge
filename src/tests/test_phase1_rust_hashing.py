@@ -7,7 +7,6 @@ import hashlib
 import hmac
 import os
 import secrets
-import warnings
 
 import pytest
 
@@ -24,7 +23,6 @@ from hash_forge.hashers import (
     ScryptHasher,
     SHA3_256Hasher,
     SHA3_512Hasher,
-    WhirlpoolHasher,
 )
 from hash_forge.interop import verify_interop
 from hash_forge.native import hmac_sha256_hex, pbkdf2_derive, scrypt_derive
@@ -76,10 +74,6 @@ def test_no_stdlib_crypto_on_builtin_hashers_pepper_and_interop(monkeypatch: pyt
     vectors = _build_interop_vectors()
     _block_stdlib_crypto(monkeypatch)
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        whirlpool = WhirlpoolHasher(allow_legacy_hashing=True)
-
     hashers = [
         Argon2Hasher(time_cost=2, memory_cost=32768, parallelism=1),
         BCryptHasher(rounds=12),
@@ -92,7 +86,6 @@ def test_no_stdlib_crypto_on_builtin_hashers_pepper_and_interop(monkeypatch: pyt
         SHA3_256Hasher(),
         SHA3_512Hasher(),
         Ripemd160Hasher(),
-        whirlpool,
     ]
     for hasher in hashers:
         hashed = hasher.hash(PASSWORD)

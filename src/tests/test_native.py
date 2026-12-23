@@ -6,7 +6,7 @@ from hash_forge import _native
 
 
 def test_native_imports_and_reports_version() -> None:
-    assert _native.native_version().startswith("4.")
+    assert _native.native_version().startswith("5.")
 
 
 def test_native_constant_time_eq() -> None:
@@ -38,31 +38,17 @@ def test_native_returns_real_python_bytes(tmp_path: Path) -> None:
     assert isinstance(_native.pbkdf2_derive(b"pw", b"salt", 1, "sha256", 32), bytes)
 
 
-def test_native_is_mandatory_without_fallbacks() -> None:
-    import pytest
-
+def test_native_is_mandatory_and_legacy_loader_apis_removed() -> None:
     from hash_forge import native
-    from hash_forge.core.protocols import PHasher
+    from hash_forge.core import protocols
 
-    assert native.NATIVE_AVAILABLE is True
-    assert native.native_available() is True
+    assert not hasattr(native, "NATIVE_AVAILABLE")
+    assert not hasattr(native, "native_available")
+    assert not hasattr(protocols, "EXTRA_BY_MODULE")
+    assert not hasattr(protocols.PHasher, "load_library")
+    assert not hasattr(protocols.PHasher, "library_module")
 
     native_source = Path(native.__file__).read_text(encoding="utf-8")
     assert "importlib.import_module" not in native_source
     assert "Crypto.Hash.RIPEMD160" not in native_source
-
-    class _DummyHasher(PHasher):
-        algorithm = "dummy"
-
-        def hash(self, _string: str, /) -> str:
-            return _string
-
-        def verify(self, _string: str, _hashed_string: str, /) -> bool:
-            return _string == _hashed_string
-
-        def needs_rehash(self, _hashed_string: str, /) -> bool:
-            return False
-
-    with pytest.warns(DeprecationWarning, match="load_library\\(\\) is deprecated"):
-        _DummyHasher().load_library("math")
 

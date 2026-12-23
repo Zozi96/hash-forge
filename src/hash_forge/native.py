@@ -25,13 +25,6 @@ DEFAULT_ARGON2_MAX_MEMORY_COST = 1_048_576
 DEFAULT_ARGON2_MAX_TIME_COST = 64
 DEFAULT_ARGON2_MAX_PARALLELISM = 16
 
-NATIVE_AVAILABLE: bool = True
-
-
-def native_available() -> bool:
-    """Return True (the native Rust extension is mandatory since v4.1)."""
-    return True
-
 
 def _as_bytes_like(data: bytes | bytearray | memoryview) -> bytes | bytearray:
     """Pass bytes/bytearray directly (zero-copy) and convert memoryview."""

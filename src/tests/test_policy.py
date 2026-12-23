@@ -8,9 +8,10 @@ from hash_forge.hashers import BCryptHasher, BCryptSha256Hasher, PBKDF2Sha256Has
 def test_classify_algorithm_categories() -> None:
     assert classify_algorithm("argon2") == "password"
     assert classify_algorithm("pbkdf2_sha1") == "legacy"
+    assert classify_algorithm("ripemd160") == "legacy"
     assert classify_algorithm("sha3_256") == "digest"
-    assert classify_algorithm("whirlpool") == "deprecated"
-    assert canonical_algorithm("RIPEMD-160") == "ripemd160"
+    assert classify_algorithm("blake2") == "digest"
+    assert canonical_algorithm("ripemd160") == "ripemd160"
 
 
 def test_from_policy_hashes_with_preferred() -> None:

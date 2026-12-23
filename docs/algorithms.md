@@ -15,18 +15,16 @@ algorithms for new password hashes.
 | `pbkdf2_sha256` | password | Passwords, NIST/FIPS-friendly path | `pbkdf2_sha256$<iterations>$<hex salt>$<hex hash>` |
 | `pbkdf2_sha1` | legacy | Verifying old PBKDF2-SHA1 hashes | `pbkdf2_sha1$<iterations>$<hex salt>$<hex hash>` |
 | `blake3` | digest | Data integrity, file hashing | `blake3$<hex>` |
-| `blake2` (`blake2b` alias) | digest | Data integrity, keyed hashing | `blake2$<digest_size>$<hex>` (legacy prefix `blake2b$…` verifies) |
+| `blake2` | digest | Data integrity, keyed hashing | `blake2$<digest_size>$<hex>` (stored `blake2b$…` verifies) |
 | `sha3_256` | digest | Data integrity | `sha3_256$<salt>$<hex>` |
 | `sha3_512` | digest | Data integrity | `sha3_512$<salt>$<hex>` |
-| `ripemd160` (`RIPEMD-160` alias) | legacy | Verifying legacy RIPEMD-160 digests | `ripemd160$<hex>` (legacy prefix `RIPEMD-160$…` verifies) |
-| `whirlpool` | deprecated | Legacy verification only | `whirlpool$<hex>` |
+| `ripemd160` | legacy | Verifying legacy RIPEMD-160 digests | `ripemd160$<hex>` (stored `RIPEMD-160$…` verifies) |
 
 !!! note "Exact stored formats"
     The table summarizes each family. Argon2 stores the standard PHC
     string after the `argon2` prefix; BCrypt hashers delegate to the
-    Rust `bcrypt` crate and preserve the v3.x stored format exactly —
-    v3.x hashes verify in v4.0 and vice versa (bidirectional test
-    vectors in the test suite).
+    Rust `bcrypt` crate and preserve the v3.x/v4.x stored format exactly
+    (bidirectional test vectors in the test suite).
 
 ## Password algorithms
 
@@ -60,14 +58,14 @@ do not create new password hashes with it.
 
 BLAKE3, BLAKE2b, SHA-3-256 and SHA-3-512 are fast digests for data
 integrity — **not** password hashing. BLAKE2 accepts an optional `key`
-and `digest_size`; SHA-3 hashers generate a random salt
-(`salt_length`, default 16). These are the algorithms that benefit most
-from the [native streaming and batch APIs](native-apis.md).
+(`str | bytes`) and `digest_size`; SHA-3 hashers generate a random salt
+(`salt_length`, default 16). These algorithms — along with the six
+built-in password KDFs — support parallel batches via the
+[native streaming and batch APIs](native-apis.md).
 
-## Legacy and deprecated
+## Legacy
 
-- `ripemd160` — legacy 160-bit digest, verification-oriented.
-- `whirlpool` — deprecated. It is backed by SHA-512 (exactly as in
-  v3.x, same format and deprecation warning); new hashing is disabled
-  by default and requires the hasher's explicit opt-in flags
-  (`allow_legacy_hashing=True`).
+- `ripemd160` — legacy 160-bit digest, verification-oriented. Legacy
+  stored prefixes (`blake2b$...` and `RIPEMD-160$...`) still verify and
+  report `needs_rehash() == True`.
+- `whirlpool` (SHA-512-backed legacy wrapper) was removed in `v5.0.0`.

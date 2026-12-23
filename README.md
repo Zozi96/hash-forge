@@ -16,24 +16,26 @@ detects stored hashes that need upgrading — no external packages to install.
 
 ## Features
 
-- **12 algorithms**: Argon2id, BCrypt, BCrypt-SHA256, Scrypt, PBKDF2-SHA256/SHA1,
-  BLAKE3, BLAKE2, SHA3-256/512, RIPEMD-160, and legacy Whirlpool verification.
+- **11 algorithms**: Argon2id, BCrypt, BCrypt-SHA256, Scrypt, PBKDF2-SHA256/SHA1,
+  BLAKE3, BLAKE2, SHA3-256/512, and legacy RIPEMD-160 verification.
 - **Native Rust core**: every algorithm is implemented with audited Rust crates
   (PyO3/maturin) — **zero external Python runtime dependencies**.
 - **Binary, file & batch APIs**: `hash_bytes`/`verify_bytes` without encoding
   allocations, `hash_file`/`verify_file` with bounded-memory streaming, and
-  parallel `hash_many`/`verify_many` batches (rayon, GIL released).
-- **Async with a bounded pool**: `hash_async()`, `verify_async()`, and async batch
-  methods capped by `max_concurrency` / `max_memory_mb` / `acquire_timeout`, so
-  memory-hard KDFs cannot exhaust a web worker under load.
+  parallel `hash_many`/`verify_many` batches (rayon, GIL released) for digests
+  and all six built-in password KDFs.
+- **Unified sync & async limiter**: `hash()`, `verify()`, `hash_async()`,
+  `verify_async()`, and batch methods share one Rust `ResourceLimiter` capped
+  by `max_concurrency` / `max_memory_mb` / `acquire_timeout`, so memory-hard
+  KDFs cannot exhaust workers under load.
 - **Password policies**: `PasswordHashPolicy` profiles (`recommended()`,
   `fips()`, `legacy_compat()`), hardware `calibrate()`, and `inspect()` /
   `needs_rehash()` metadata for any stored hash.
 - **Upgrade on login**: `verify_and_update()` and `rotate()` re-hash with the
   preferred algorithm/parameters the next time a user signs in.
 - **Passlib successor interop**: verify and auto-migrate PHC, Passlib, and
-  Django hash strings; `verify_or_dummy()` for timing-safe logins; rotating
-  `pepper` support with key IDs.
+  Django hash strings; `verify_or_dummy()` for timing-safe logins; strictly
+  encapsulated rotating `pepper` support (`Zeroizing<Vec<u8>>` in Rust).
 - **Builder & configuration**: fluent `HashManager.builder()`, plus
   `HashForgeConfig` from environment variables, JSON, or code.
 - **Type-safe API**: `AlgorithmType` literals for IDE autocomplete and full
@@ -45,12 +47,13 @@ detects stored hashes that need upgrading — no external packages to install.
 pip install hash-forge
 ```
 
-Every algorithm ships in the wheel — there are no extras to choose. The v3.x
-extras (`hash-forge[argon2,bcrypt,crypto,blake3]`) still install fine as empty
-no-ops. Prebuilt abi3 wheels (Python 3.11+) cover manylinux and musllinux
-(x86_64, aarch64), macOS (x86_64, arm64), and Windows (x64, arm64); building
-from the sdist requires a stable Rust toolchain. Coming from v3.x? See the
-[v3 → v4 migration guide](https://zozi96.github.io/hash-forge/migration-v3-to-v4/).
+Every algorithm ships in the wheel — there are no extras to choose (empty v3/v4
+compatibility extras were removed in v5.0.0). Prebuilt abi3 wheels (Python
+3.11+) cover manylinux and musllinux (x86_64, aarch64), macOS (x86_64, arm64),
+and Windows (x64, arm64); building from the sdist requires a stable Rust
+toolchain. Upgrading? See the
+[v4 → v5 migration guide](https://zozi96.github.io/hash-forge/migration-v4-to-v5/)
+(or [v3 → v4](https://zozi96.github.io/hash-forge/migration-v3-to-v4/)).
 
 ## Quick Start
 
@@ -98,7 +101,6 @@ More in [`examples/`](examples/): `basic_usage.py`, `builder_pattern.py`,
 | `sha3_256` | digest |
 | `sha3_512` | digest |
 | `ripemd160` | legacy |
-| `whirlpool` | deprecated |
 
 Wire formats, minimum parameters, and per-algorithm guidance:
 [Algorithms](https://zozi96.github.io/hash-forge/algorithms/).

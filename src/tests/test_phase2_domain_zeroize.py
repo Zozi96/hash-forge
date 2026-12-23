@@ -56,8 +56,8 @@ def test_native_pepper_ring_lifecycle_and_validation() -> None:
     ring.close()
     assert ring.is_closed is True
     assert ring.has_pepper is False
-    assert ring.pepper_bytes() is None
-    assert ring.previous_peppers_bytes() == {}
+    assert not hasattr(ring, "pepper_bytes")
+    assert not hasattr(ring, "previous_peppers_bytes")
     with pytest.raises(ValueError, match="closed"):
         ring.apply_current(PASSWORD.encode())
 
@@ -67,15 +67,22 @@ def test_native_blake2_key_lifecycle_and_blake2_hasher() -> None:
         NativeBlake2Key(b"x" * 65)
 
     with Blake2Hasher(key="super-secret", digest_size=32) as hasher:
-        assert hasher.key == "super-secret"
+        assert not hasattr(hasher, "key")
+        assert not hasattr(hasher._native_key, "key_bytes")
+        assert hasher.has_key is True
+        assert hasher.key_len == len("super-secret")
         hashed = hasher.hash(PASSWORD)
         assert hasher.verify(PASSWORD, hashed) is True
         # Replacing key wipes old key and updates digest behavior.
-        hasher.key = "rotated-secret"
+        hasher.rotate_key("rotated-secret")
+        assert hasher.has_key is True
+        assert hasher.key_len == len("rotated-secret")
         assert hasher.verify(PASSWORD, hashed) is False
         hashed2 = hasher.hash(PASSWORD)
         assert hasher.verify(PASSWORD, hashed2) is True
 
+    assert hasher.has_key is False
+    assert hasher.key_len == 0
     with pytest.raises(ValueError, match="closed"):
         hasher.hash(PASSWORD)
 
@@ -83,12 +90,12 @@ def test_native_blake2_key_lifecycle_and_blake2_hasher() -> None:
 def test_hash_manager_close_wipes_pepper_ring() -> None:
     with HashManager(PBKDF2Sha256Hasher(), pepper=b"p1", pepper_id="v1") as mgr:
         assert mgr.has_pepper is True
-        assert mgr.pepper == b"p1"
+        assert not hasattr(mgr, "pepper")
+        assert not hasattr(mgr, "previous_peppers")
         hashed = mgr.hash(PASSWORD)
         assert mgr.verify(PASSWORD, hashed) is True
 
     assert mgr.has_pepper is False
-    assert mgr.pepper is None
     assert mgr.previous_pepper_ids == frozenset()
     assert mgr.verify(PASSWORD, hashed) is False
     with pytest.raises(ValueError, match="closed"):

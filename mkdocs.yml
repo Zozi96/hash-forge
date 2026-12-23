@@ -106,4 +106,5 @@ nav:
       - Benchmarks: benchmarks.md
   - Project:
       - Migration v3 → v4: migration-v3-to-v4.md
+      - Migration v4 → v5: migration-v4-to-v5.md
   - Changelog: changelog.md

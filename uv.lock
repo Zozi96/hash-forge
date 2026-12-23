@@ -418,7 +418,7 @@ wheels = [
 
 [[package]]
 name = "hash-forge"
-version = "4.0.0"
+version = "5.0.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -449,7 +449,7 @@ requires-dist = [
     { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.6,<10.0" },
     { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'", specifier = ">=0.29,<2.0" },
 ]
-provides-extras = ["bcrypt", "argon2", "crypto", "blake3", "docs"]
+provides-extras = ["docs"]
 
 [package.metadata.requires-dev]
 dev = [

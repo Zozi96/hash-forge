@@ -1,4 +1,4 @@
-# Benchmark report — hash-forge v4.3 native core
+# Benchmark report — hash-forge v5.0 native core
 
 Reproduce with:
 

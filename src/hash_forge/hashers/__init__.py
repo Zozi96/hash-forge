@@ -6,7 +6,6 @@ from .pbkdf2_hasher import PBKDF2Sha1Hasher, PBKDF2Sha256Hasher
 from .ripemd160_hasher import Ripemd160Hasher
 from .scrypt_hasher import ScryptHasher
 from .sha3_hasher import SHA3_256Hasher, SHA3_512Hasher
-from .whirlpool_hasher import WhirlpoolHasher
 
 __all__ = [
     "Argon2Hasher",
@@ -19,6 +18,5 @@ __all__ = [
     "SHA3_512Hasher",
     "Blake2Hasher",
     "Ripemd160Hasher",
-    "WhirlpoolHasher",
     "Blake3Hasher",
 ]

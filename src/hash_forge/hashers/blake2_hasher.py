@@ -14,34 +14,40 @@ class Blake2Hasher(PHasher):
     algorithm: ClassVar[str] = "blake2"
     legacy_algorithm: ClassVar[str] = "blake2b"
 
-    def __init__(self, key: str = "", digest_size: int = 64) -> None:
+    def __init__(self, key: str | bytes = "", digest_size: int = 64) -> None:
         """
         Initializes the Blake2Hasher with a key and an optional digest size.
 
-        The key is stored inside a Rust ``Zeroizing<Vec<u8>>`` container
-        (``NativeBlake2Key``) so hot paths never re-encode the key string in Python.
+        The key is stored exclusively inside a Rust ``Zeroizing<Vec<u8>>``
+        container (``NativeBlake2Key``) and is never re-exposed in Python.
 
         Args:
-            key (str): The key to use for the hash function.
+            key (str | bytes): The key to use for the hash function.
             digest_size (int, optional): The size of the digest in bytes. Defaults to 64.
         """
         self.digest_size = digest_size
-        self._native_key = NativeBlake2Key(key.encode())
+        raw_key = key.encode() if isinstance(key, str) else key
+        self._native_key = NativeBlake2Key(raw_key)
 
     __slots__ = ("digest_size", "_native_key")
 
     @property
-    def key(self) -> str:
-        """Configured key string (v4.x compatibility copy; prefer ``close()`` when done)."""
-        return self._native_key.key_bytes().decode("utf-8")
+    def has_key(self) -> bool:
+        """Return True when a non-empty, unclosed BLAKE2b key is configured."""
+        return self._native_key.has_key
 
-    @key.setter
-    def key(self, value: str) -> None:
-        new_key = NativeBlake2Key(value.encode())
-        old_key = getattr(self, "_native_key", None)
-        self._native_key = new_key
-        if old_key is not None:
-            old_key.close()
+    @property
+    def key_len(self) -> int:
+        """Return the configured BLAKE2b key length in bytes (0 once closed)."""
+        return self._native_key.key_len
+
+    def rotate_key(self, new_key: str | bytes) -> None:
+        """Replace the stored BLAKE2b key in Rust and deterministically wipe the old key."""
+        raw_key = new_key.encode() if isinstance(new_key, str) else new_key
+        replacement = NativeBlake2Key(raw_key)
+        old_key = self._native_key
+        self._native_key = replacement
+        old_key.close()
 
     def close(self) -> None:
         """Deterministically wipe the stored BLAKE2b key in Rust."""

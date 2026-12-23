@@ -12,13 +12,15 @@ import hash_forge
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_version_is_4_0_0() -> None:
-    assert hash_forge.__version__ == "4.0.0"
+def test_version_is_5_0_0() -> None:
+    assert hash_forge.__version__ == "5.0.0"
 
 
 def test_migration_guide_and_benchmark_report_exist() -> None:
     migration = (ROOT / "docs" / "migration-v3-to-v4.md").read_text(encoding="utf-8")
     assert "no-ops" in migration or "no-op" in migration
+    migration_v5 = (ROOT / "docs" / "migration-v4-to-v5.md").read_text(encoding="utf-8")
+    assert "single" in migration_v5.lower() and "rust/src/domain" in migration_v5
     report = (ROOT / "benchmarks" / "README.md").read_text(encoding="utf-8")
     assert "hash_file" in report
 

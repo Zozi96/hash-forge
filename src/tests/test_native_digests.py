@@ -6,8 +6,6 @@ Cross-verification vectors below were generated with hash-forge v3.2.1
 with no ``pycryptodome`` or ``blake3`` package involved.
 """
 
-import warnings
-
 import pytest
 
 from hash_forge.hashers import (
@@ -16,7 +14,6 @@ from hash_forge.hashers import (
     Ripemd160Hasher,
     SHA3_256Hasher,
     SHA3_512Hasher,
-    WhirlpoolHasher,
 )
 
 PASSWORD = "correct horse battery staple"
@@ -40,24 +37,16 @@ V3_VECTORS = {
     "ripemd160": (
         "ripemd160$5e708aa85ae8b0d080837c50bd63634d584edc00"
     ),
-    "whirlpool": (
-        "whirlpool$be5ef7679d88ab9a9045f6267e55f5e5784b4b8cd764b5cd855a5244f91c626953cd46"
-        "c43d7668873fd6efbd3b221249315580031963472a078781fe046e62ae"
-    ),
 }
 
 
 def _hashers() -> dict[str, object]:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        whirlpool = WhirlpoolHasher(allow_legacy_hashing=True)
     return {
         "blake3": Blake3Hasher(),
         "blake2": Blake2Hasher(),
         "sha3_256": SHA3_256Hasher(),
         "sha3_512": SHA3_512Hasher(),
         "ripemd160": Ripemd160Hasher(),
-        "whirlpool": whirlpool,
     }
 
 
@@ -73,8 +62,8 @@ def test_v4_digest_roundtrip_matches_v3_vector_where_deterministic(algorithm: st
     hasher = _hashers()[algorithm]  # type: ignore[attr-defined]
     hashed = hasher.hash(PASSWORD)  # type: ignore[attr-defined]
     assert hasher.verify(PASSWORD, hashed) is True  # type: ignore[attr-defined]
-    if algorithm in {"blake3", "blake2", "ripemd160", "whirlpool"}:
-        # Unsalted digests are deterministic: v4 output must equal v3 output.
+    if algorithm in {"blake3", "blake2", "ripemd160"}:
+        # Unsalted digests are deterministic: native output must equal v3 output.
         assert hashed == V3_VECTORS[algorithm]
 
 

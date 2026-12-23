@@ -14,8 +14,6 @@ from hash_forge.native import (
 
 class Blake3Hasher(PHasher):
     algorithm: ClassVar[str] = "blake3"
-    # Deprecated in v4.1 (will be removed in v5.0): backed by hash_forge._native.
-    library_module: ClassVar[str] = "blake3"
 
     def __init__(self) -> None:
         """Initialize the Blake3Hasher (backed by the native Rust core)."""
