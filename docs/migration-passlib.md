@@ -70,4 +70,11 @@ Hashes record their pepper version in a `$pepper:<id>` suffix.
 `needs_rehash()` returns `True` for hashes made with an older
 `pepper_id`, and `verify_and_update()` re-keys them on login. Keep old
 pepper versions in `previous_peppers` until every hash has rotated.
+In `v5.0.0`, peppers live strictly inside Rust `Zeroizing<Vec<u8>>`
+(metadata-only properties `has_pepper`, `pepper_id`,
+`previous_pepper_ids`; no plaintext getters), apply consistently across
+`hash`/`verify`, `hash_bytes`/`verify_bytes`, and
+`hash_many`/`verify_many`, and wipe deterministically on
+`manager.close()` / `with HashManager(...) as manager:` (failing closed
+on subsequent hashing).
 Full runnable version: `examples/rotating_pepper.py`.

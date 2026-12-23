@@ -21,19 +21,24 @@ and the rest are already there.
 
 ## Why Hash Forge?
 
-- **One install, every algorithm.** Since v4.0 all hashers run on audited
-  Rust crates (`argon2`, `bcrypt`, `scrypt`, `pbkdf2`, RustCrypto,
-  official `blake3`) exposed as `hash_forge._native`. No extras to pick,
-  no optional dependency that is missing in production.
-- **Formats you already have keep working.** v3.x hash strings verify
-  byte-for-byte in v4.0 — and so do standard PHC strings, Passlib hashes
-  and Django hashes, which migrate on login via `verify_and_update()`.
+- **One install, every algorithm.** All built-in non-FIPS hashers run
+  on audited Rust crates (`argon2`, `bcrypt`, `scrypt`, `pbkdf2`,
+  RustCrypto, official `blake3`) inside a decoupled pure-Rust domain
+  (`hash_forge._native`). No extras to pick, no optional dependency
+  missing in production.
+- **Formats you already have keep working.** v3.x and v4.x hash strings
+  verify byte-for-byte in v5.0 — and so do standard PHC strings, Passlib
+  hashes and Django hashes, which migrate on login via
+  `verify_and_update()`.
 - **Production auth ergonomics.** Password policies with calibration,
-  `verify_or_dummy()` against user-enumeration timing leaks, rotating
-  peppers, and a memory/CPU-bounded async pool for web workloads.
+  `verify_or_dummy()` against user-enumeration timing leaks, strictly
+  encapsulated rotating peppers (`Zeroizing<Vec<u8>>` in Rust), and a
+  unified sync+async `ResourceLimiter` with memory/CPU bounds for web
+  workloads.
 - **Native speed where it matters.** Binary, file-streaming and parallel
-  batch APIs that cross the Python/Rust boundary once and release the
-  GIL: `hash_bytes`, `hash_file`, `hash_many`.
+  `rayon` batch APIs (digests and all six built-in password KDFs) that
+  cross the Python/Rust boundary once and release the GIL: `hash_bytes`,
+  `hash_file`, `hash_many`.
 
 ## Quick example
 

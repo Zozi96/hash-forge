@@ -58,7 +58,10 @@ do not create new password hashes with it.
 
 BLAKE3, BLAKE2b, SHA-3-256 and SHA-3-512 are fast digests for data
 integrity — **not** password hashing. BLAKE2 accepts an optional `key`
-(`str | bytes`) and `digest_size`; SHA-3 hashers generate a random salt
+(`str | bytes`) and `digest_size`; keys stay strictly encapsulated in
+Rust `Zeroizing<Vec<u8>>` (`has_key`, `key_len`), rotate via
+`Blake2Hasher.rotate_key()`, and wipe deterministically on `.close()` /
+context-manager exit. SHA-3 hashers generate a random salt
 (`salt_length`, default 16). These algorithms — along with the six
 built-in password KDFs — support parallel batches via the
 [native streaming and batch APIs](native-apis.md).
