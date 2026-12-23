@@ -39,7 +39,7 @@ What actually happened.
 
 **Environment**
 - Python version: 3.11
-- Hash Forge version: 3.0.1
+- Hash Forge version: 5.0.0
 - OS: macOS 14.0
 ```
 
@@ -53,9 +53,9 @@ Enhancement suggestions are welcome! Please:
 
 ### Pull Requests
 
-1. **Fork the repository** and create your branch from `develop`:
+1. **Fork the repository** and create your branch from `main`:
    ```bash
-   git checkout -b feature/my-new-feature develop
+   git checkout -b feature/my-new-feature main
    ```
 
 2. **Make your changes**:
@@ -95,14 +95,15 @@ Enhancement suggestions are welcome! Please:
    git push origin feature/my-new-feature
    ```
 
-6. **Open a Pull Request** against the `develop` branch
+6. **Open a Pull Request** against the `main` branch
 
 ## Development Setup
 
 ### Prerequisites
 
-- Python 3.10 or higher
-- [uv](https://github.com/astral-sh/uv) (recommended) or pip
+- Python 3.11 or higher
+- Stable Rust toolchain ([rustup](https://rustup.rs/))
+- [uv](https://github.com/astral-sh/uv) (recommended)
 
 ### Setup Instructions
 
@@ -112,39 +113,33 @@ Enhancement suggestions are welcome! Please:
    cd hash-forge
    ```
 
-2. **Create a virtual environment**:
+2. **Install dependencies and build the native Rust extension**:
    ```bash
-   # Using uv (recommended)
-   uv venv
-   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-   # Or using venv
-   python -m venv .venv
-   source .venv/bin/activate
+   uv sync                        # builds hash_forge._native via maturin + dev tools
+   uv sync --group docs --extra docs  # optional: MkDocs documentation toolchain
    ```
 
-3. **Install dependencies**:
+3. **Verify installation**:
    ```bash
-   # Using uv
-   uv pip install -e ".[bcrypt,argon2,crypto,blake3]"
-   uv pip install -r requirements-dev.txt
-
-   # Or using pip
-   pip install -e ".[bcrypt,argon2,crypto,blake3]"
-   pip install pytest pytest-asyncio ruff mypy
-   ```
-
-4. **Verify installation**:
-   ```bash
-   python -c "from hash_forge import HashManager; print('✅ Setup complete!')"
+   uv run --no-sync python -c "from hash_forge import HashManager; print('✅ Setup complete!')"
    ```
 
 ## Project Structure
 
 ```
 hash-forge/
-├── src/hash_forge/          # Source code
+├── rust/                    # Native Rust core (PyO3 + maturin)
+│   ├── Cargo.toml           # Single-crate manifest
+│   ├── deny.toml            # cargo-deny policy
+│   └── src/
+│       ├── domain/          # Pure-Rust domain (zero pyo3 imports)
+│       └── py/              # Thin PyO3 bindings (hash_forge._native)
+├── src/hash_forge/          # Python facade & public API
 │   ├── __init__.py          # Public API
+│   ├── policy.py            # PasswordHashPolicy & classification
+│   ├── interop.py           # PHC/Passlib/Django interop bridge
+│   ├── native.py            # Native extension helpers
+│   ├── _native.pyi          # Type stubs for hash_forge._native
 │   ├── core/                # Core functionality
 │   │   ├── manager.py       # HashManager implementation
 │   │   ├── builder.py       # Builder pattern
@@ -168,6 +163,7 @@ hash-forge/
 │   ├── test_hash_manager.py
 │   ├── test_argon2.py
 │   └── ...
+├── benchmarks/              # Benchmark suite and results
 ├── examples/                # Usage examples
 │   ├── basic_usage.py
 │   ├── async_fastapi.py
@@ -355,12 +351,12 @@ AlgorithmType = Literal[
 
 Releases are managed by project maintainers:
 
-1. Update version in `pyproject.toml` and `src/hash_forge/__init__.py`
+1. Update version in `pyproject.toml`, `rust/Cargo.toml`, `src/hash_forge/__init__.py`, `rust/Cargo.lock`, and `uv.lock`
 2. Update `CHANGELOG.md` with changes
 3. Create a release branch: `release/vX.Y.Z`
 4. Test thoroughly
-5. Merge to `main` and tag: `git tag vX.Y.Z`
-6. GitHub Actions will automatically publish to PyPI
+5. Merge to `main` and draft/publish a GitHub Release `vX.Y.Z`
+6. Publishing the GitHub Release triggers `.github/workflows/publish.yml` to build all platform wheels + sdist and publish to PyPI
 
 ## Getting Help
 
@@ -378,23 +374,30 @@ Contributors will be recognized in:
 
 Thank you for contributing to Hash Forge! 🎉
 
-## Rust / maturin development workflow (v4.0)
+## Rust / maturin development workflow (v5.0)
 
-Hash Forge v4 ships a native Rust core (`hash_forge._native`) built with
-PyO3 + maturin (abi3-py311). Prerequisites: a stable Rust toolchain
-(`rustup`), Python 3.11+, and `uv`.
+Hash Forge v5 ships a decoupled pure-Rust domain (`rust/src/domain/`,
+zero `pyo3` imports) wrapped by thin PyO3 bindings (`rust/src/py/`,
+exposed as `hash_forge._native`) built with maturin (`abi3-py311`).
+Prerequisites: a stable Rust toolchain (`rustup`), Python 3.11+, and
+`uv`.
 
 ```bash
 uv sync                      # builds the native module via maturin
-uv run pytest                # full Python test suite
-uv run mypy && uv run ruff check .
+uv run --no-sync pytest      # full Python test suite
+uv run --no-sync mypy && uv run --no-sync ruff check .
+uv run --no-sync mkdocs build --strict  # verify documentation build
 cargo fmt --manifest-path rust/Cargo.toml --check
 cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path rust/Cargo.toml
 cargo audit --file rust/Cargo.lock
-uv run maturin develop --manifest-path rust/Cargo.toml  # fast local rebuild
+cargo deny --manifest-path rust/Cargo.toml check
+uv run --no-sync maturin develop --release --manifest-path rust/Cargo.toml  # fast local rebuild
 uv build                     # wheel + sdist (single abi3 wheel per platform)
 ```
+
+Pass `--no-sync` to `uv run` after `maturin develop --release` so `uv`
+does not silently reinstall a cached wheel over your local build.
 
 Never build in a small tmpfs: point `TMPDIR` at a directory on a large
 filesystem for local test/build runs if your `/tmp` is size-limited.

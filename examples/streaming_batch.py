@@ -1,4 +1,4 @@
-"""Streaming, binary and parallel batch hashing (v4.0 native core)."""
+"""Streaming, binary and parallel batch hashing (native Rust core)."""
 
 import os
 import tempfile

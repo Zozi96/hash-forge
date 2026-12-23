@@ -1,6 +1,6 @@
 # Native APIs: bytes, files and batches
 
-These v4.x APIs exist because the Rust core is genuinely faster than
+These native APIs exist because the Rust core is genuinely faster than
 per-item Python calls: inputs cross the PyO3 boundary once, the GIL is
 released during the work, and batches run in parallel with rayon.
 
@@ -19,6 +19,10 @@ round-trip, so arbitrary binary payloads (including `\x00`) are safe.
 digest = manager.hash_bytes(b"\x00\xff binary payload")
 assert manager.verify_bytes(memoryview(b"\x00\xff binary payload"), digest)
 ```
+
+`hash_bytes()` and `verify_bytes()` also enforce rotating peppers
+(`$pepper:<id>`) and fail closed after `manager.close()`, matching
+`hash()` / `verify()`.
 
 ## Files — `hash_file` / `verify_file`
 
@@ -42,7 +46,7 @@ results = manager.verify_many([(f"item-{i}", h) for i, h in enumerate(hashes)])
 assert results == [True] * 10_000
 ```
 
-Items may be `str` or `bytes`. Since v4.3, homogeneous batches for all
+Items may be `str` or `bytes`. Homogeneous batches for all
 six built-in password KDFs (`argon2`, `bcrypt`, `bcrypt_sha256`,
 `scrypt`, `pbkdf2_sha256`, `pbkdf2_sha1`) also run in parallel with
 `rayon`:

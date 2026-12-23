@@ -9,7 +9,7 @@ supported versions and how to report a vulnerability — lives in
     **zozi.fer96@gmail.com** with the vulnerability type, affected
     files and code location, reproduction steps, proof-of-concept if
     possible, and impact. Response within 48 hours; supported versions
-    are 4.0.x and 3.2.x.
+    are 5.0.x and 4.0.x.
 
 ## Recommended choices
 
@@ -20,7 +20,8 @@ For password hashing, in order of preference:
    (use `bcrypt_sha256` for passwords longer than 72 bytes)
 3. **PBKDF2-SHA256** — at least 150,000 iterations, 200,000+ recommended
 
-Never use BLAKE2/BLAKE3, SHA-3, Whirlpool or RIPEMD-160 for passwords:
+Never use BLAKE2/BLAKE3, SHA-3, or RIPEMD-160 for passwords (legacy
+Whirlpool was removed in v5.0.0):
 they are fast digests for data integrity and legacy support, not
 password KDFs. PBKDF2-SHA1 is legacy-only.
 
@@ -43,8 +44,8 @@ a hostile stored hash cannot force unbounded work.
 - **No custom cryptography.** All primitives come from audited Rust
   crates: RustCrypto (`sha2`, `sha3`, `blake2`, `ripemd`, `pbkdf2`,
   `hmac`, `sha1`), the official `blake3` crate, `argon2`, `bcrypt`,
-  `scrypt`. CI runs `cargo audit`, `cargo clippy -- -D warnings` and
-  `cargo fmt --check` on every PR.
+  `scrypt`. CI runs `cargo audit`, `cargo deny`,
+  `cargo clippy -- -D warnings` and `cargo fmt --check` on every PR.
 - **Constant-time comparison** via `subtle`; secret buffers are wiped
   with `zeroize`; salts come from a CSPRNG (`getrandom`).
 - **Rust-owned secret containers:** rotating peppers (`PepperRing`) and

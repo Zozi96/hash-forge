@@ -6,9 +6,9 @@ We release patches for security vulnerabilities in the following versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 5.0.x   | :white_check_mark: |
 | 4.0.x   | :white_check_mark: |
-| 3.2.x   | :white_check_mark: |
-| < 3.2   | :x:                |
+| < 4.0   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -59,13 +59,13 @@ Hash Forge supports multiple algorithms. For **password hashing**, we recommend 
 
 #### Do NOT use for password hashing:
 - ❌ **Blake2/Blake3** - Fast, but not memory-hard (vulnerable to GPU attacks)
-- ❌ **Whirlpool/RIPEMD-160** - Not designed for passwords
+- ❌ **RIPEMD-160** (and legacy **Whirlpool**, removed in v5.0.0) - Not designed for passwords
 - ❌ **PBKDF2-SHA1** - SHA1 is deprecated, use SHA256 variant
 
 These algorithms are included for **data integrity** and **legacy support** only.
 
 #### BCrypt Limitations:
-- **Max password length: 72 bytes** - BCrypt silently truncates longer passwords
+- **Max password length: 72 bytes** - `BCryptHasher` rejects passwords longer than 72 bytes instead of silently truncating them
 - For longer passwords, use **BCrypt-SHA256** variant which pre-hashes with SHA256:
   ```python
   hash_manager = HashManager.from_algorithms("bcrypt_sha256")
@@ -238,7 +238,7 @@ rotated via `verify_and_update()`.
 Hash Forge follows security best practices:
 - ✅ No custom cryptography - uses proven libraries
 - ✅ Type safety with mypy strict mode
-- ✅ Comprehensive test coverage (250+ tests)
+- ✅ Comprehensive test coverage (285+ tests)
 - ✅ Constant-time comparison for hash verification
 - ✅ Cryptographically secure random salt generation
 - ✅ Enforced minimum security parameters and DoS verification cost bounds (Argon2, Scrypt, interop PBKDF2)
@@ -252,4 +252,4 @@ Hash Forge follows security best practices:
 ---
 
 **Last Updated**: December 2026
-**Hash Forge Version**: 4.0.0
+**Hash Forge Version**: 5.0.0

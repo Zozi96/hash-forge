@@ -6,8 +6,8 @@
 pip install hash-forge
 ```
 
-That is the whole install. Since v4.0 every algorithm ships inside the
-wheel, powered by the native Rust core (`hash_forge._native`, PyO3 +
+That is the whole install. Every algorithm ships inside the wheel,
+powered by the native Rust core (`hash_forge._native`, PyO3 +
 maturin, abi3-py311) — there are **zero external Python runtime
 dependencies**.
 
@@ -23,16 +23,13 @@ published for:
 Building from the sdist is possible but requires a stable Rust
 toolchain, because the native core is compiled locally.
 
-### v3.x extras are no-ops
+### Upgrading from v3.x or v4.x
 
-The old extras still parse, they just select nothing:
-
-```bash
-pip install "hash-forge[argon2,bcrypt,crypto,blake3]"  # works, adds nothing
-```
-
-Existing requirements files therefore keep installing unchanged after
-the v4 upgrade. See [Migration v3 → v4](migration-v3-to-v4.md).
+Empty compatibility extras (`argon2`, `bcrypt`, `crypto`, `blake3`)
+were removed in `v5.0.0`. Install with plain `pip install hash-forge`
+(only `[docs]` remains for building the documentation). See
+[Migration v4 → v5](migration-v4-to-v5.md) (or
+[Migration v3 → v4](migration-v3-to-v4.md) when coming from `v3.x`).
 
 ## Quickstart
 
