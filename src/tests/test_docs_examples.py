@@ -1,6 +1,7 @@
 """Ticket #45: version, docs and runnable examples for v4.0.0."""
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,8 +13,8 @@ import hash_forge
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_version_is_5_0_0() -> None:
-    assert hash_forge.__version__ == "5.0.0"
+def test_version_is_5_0_1() -> None:
+    assert hash_forge.__version__ == "5.0.1"
 
 
 def test_migration_guide_and_benchmark_report_exist() -> None:
@@ -36,6 +37,13 @@ def test_readme_has_no_stale_dependency_instructions() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "zero external" in readme.lower()
     assert "pycryptodome" not in readme.lower()
+
+
+def test_readme_uses_absolute_urls_for_pypi() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "https://raw.githubusercontent.com/Zozi96/hash-forge/main/docs/assets/logo.svg" in readme
+    assert all(url.startswith("https://") for url in re.findall(r'src="([^"]+)"', readme))
+    assert all(url.startswith("https://") for url in re.findall(r"\]\(([^)]+)\)", readme))
 
 
 @pytest.mark.parametrize(

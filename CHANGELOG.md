@@ -5,6 +5,11 @@ All notable changes to Hash Forge will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.0.1] - 2026-12-23
+
+### Fixed
+- Replaced relative image and repository links in `README.md` (`docs/assets/logo.svg`, `examples/`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`) with absolute HTTPS URLs so the logo and links render properly on PyPI as well as GitHub.
+
 ## [5.0.0] - 2026-12-23
 
 ### Breaking Changes

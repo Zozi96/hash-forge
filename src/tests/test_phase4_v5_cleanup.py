@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_version_and_pyproject_extras_cleaned() -> None:
-    assert hash_forge.__version__ == "5.0.0"
-    assert _native.native_version() == "5.0.0"
+    assert hash_forge.__version__ == "5.0.1"
+    assert _native.native_version() == "5.0.1"
 
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     extras = pyproject["project"]["optional-dependencies"]

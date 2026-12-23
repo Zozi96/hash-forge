@@ -10,7 +10,7 @@ dependencies**.
 and the rest are already there.
 
 <div class="forge-badges">
-<span class="forge-badge">v5.0.0</span>
+<span class="forge-badge">v5.0.1</span>
 <span class="forge-badge">Python 3.11+</span>
 <span class="forge-badge">Rust core · PyO3 / maturin</span>
 <span class="forge-badge">Zero runtime dependencies</span>
@@ -82,6 +82,6 @@ if ok and new_hash is not None:
 <div class="forge-changelog-card" markdown>
 
 **📋 [Changelog](changelog.md)** — every release, documented: what was
-added, changed or fixed in v5.0.0, v4.0.0, v3.2.1 and all earlier versions.
+added, changed or fixed in v5.0.1, v5.0.0, v4.0.0, v3.2.1 and all earlier versions.
 
 </div>

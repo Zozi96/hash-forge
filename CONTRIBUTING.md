@@ -39,7 +39,7 @@ What actually happened.
 
 **Environment**
 - Python version: 3.11
-- Hash Forge version: 5.0.0
+- Hash Forge version: 5.0.1
 - OS: macOS 14.0
 ```
 
